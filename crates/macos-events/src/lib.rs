@@ -1,6 +1,22 @@
 //! Main-thread Apple-event adapter. The viewer consumes only safe Rust messages.
+//!
+//! Open-documents (`odoc`) items are decoded from their raw descriptor bytes before
+//! `fileURLValue()` is tried (`odoc_paths`, `odoc_path`), so a path whose on-disk name is
+//! NFC-precomposed is delivered byte-exact where resolving the bookmark fails. Delivery is
+//! best-effort: an item of the event's direct object is delivered when its bytes or NSURL
+//! yield a path, unverified when nothing could verify it, so its failure surfaces through
+//! the viewer's own load error instead of the open doing nothing; an item that yields no
+//! path is dropped, as before. A direct object that is not a list is decoded as the one
+//! item.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(target_os = "macos")]
+
+/// Byte-level odoc decoding, independent of Objective-C.
+mod odoc_path;
+
+/// The open-documents handler's walk and decode on real `NSAppleEventDescriptor`s.
+#[cfg(test)]
+mod macos_tests;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -60,11 +76,9 @@ define_class!(
                 msg_send![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")]
             };
             let Some(list) = list else { return; };
-            let paths = (1..=list.numberOfItems()).filter_map(|index| {
-                let url = list.descriptorAtIndex(index)?.fileURLValue()?;
-                if !url.isFileURL() { return None; }
-                Some(PathBuf::from(url.path()?.to_string()))
-            }).collect::<Vec<_>>();
+            // `fileURLValue()` returns nil for a bookmark whose path it cannot resolve (an
+            // NFC-precomposed name on macOS 13); a `?` on it dropped the item without a word.
+            let paths = odoc_paths(&list);
             if !paths.is_empty() { self.ivars().push(Event::Open(paths)); }
         }
 
@@ -78,6 +92,34 @@ define_class!(
         }
     }
 );
+
+/// The paths one `odoc` event delivers, from its direct object. On macOS 13 the items
+/// arrive as `'bmrk'` binary bookmarks whose embedded full-path string is NFD-normalized
+/// while the on-disk names may be NFC; `fileURLValue()` then returns nil, and the `?` on
+/// it dropped the item, so the open showed nothing. Each item's raw bytes are decoded
+/// instead (byte-exact components, gated on the result naming an existing file), with the
+/// NSURL chain kept as the fallback. An item that nothing verifies but whose bytes decode
+/// to a path is still delivered, unverified, so the viewer's own load error reports it.
+/// A direct object that is not a list (AppleScript `open POSIX file "…"` without
+/// braces) is decoded as the one item; a walk over list items alone queued nothing
+/// for it.
+fn odoc_paths(direct: &Retained<NSAppleEventDescriptor>) -> Vec<PathBuf> {
+    use crate::odoc_path;
+
+    let item_at = |index| direct.descriptorAtIndex(index);
+    odoc_path::event_paths(direct.clone(), direct.numberOfItems(), item_at, |item| {
+        // SAFETY: `descriptorType` takes no argument and returns a DescType
+        // (a FourCharCode, whose ABI is u32).
+        let descriptor_type: u32 = unsafe { msg_send![item, descriptorType] };
+        odoc_path::item_path(descriptor_type, &item.data().to_vec(), || {
+            let url = item.fileURLValue()?;
+            if !url.isFileURL() {
+                return None;
+            }
+            url.path().map(|path| path.to_string())
+        })
+    })
+}
 
 /// Add responder-chain shortcuts required by native text fields in file dialogs.
 /// Disabled native items leave the viewer's own egui keyboard handling intact.

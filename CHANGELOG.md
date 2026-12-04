@@ -4,6 +4,12 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ## [Unreleased]
 
+- `fmv-macos-events`: open-documents (`odoc`) items are decoded from their raw
+  descriptor bytes before `fileURLValue()` is tried. On macOS 13 a bookmark whose path
+  holds an NFC-precomposed name does not resolve there, and the item was dropped without
+  an error: the app opened nothing. An item that nothing verifies is now delivered as an
+  unverified path, so the viewer's own load error reports it, and a direct object that
+  is not a list is decoded as the one item.
 - Update the Markdown parser, TLS libraries, and certificate roots to address
   seven RustSec advisories, and replace the yanked Windows clipboard dependency.
 - Track the upstream Linux D-Bus crate migration with review dates for exceptions to

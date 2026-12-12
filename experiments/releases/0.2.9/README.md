@@ -62,6 +62,25 @@ was discarded. The next design needs to avoid laying out every offscreen block
 while preserving navigation and selection across the complete document.
 [Layout samples](windows-parse-cache-layout.csv) · [Memory samples](windows-parse-cache-memory.csv)
 
+## Find on the dense fixture
+
+With Find open and the query set to `e` (>10,000 matches), two prototypes
+restricted highlight rendering to the visible range of text. One scanned the
+recorded text regions before painting. The other recorded the visible range
+during layout. Each comparison used three fresh processes per build, with 30
+scrolling frames per process.
+
+| Approach | Baseline median ms | Prototype median ms | Baseline p95 ms | Prototype p95 ms |
+|:--|--:|--:|--:|--:|
+| Scan text regions before painting | 241.34 | 254.46 | 245.99 | 264.19 |
+| Track the visible range during layout | 236.69 | 244.05 | 247.38 | 257.48 |
+
+Both prototypes increased scrolling time and were discarded. A UI regression
+test covers wrapping from the first Find result to an offscreen result.
+[Region scan samples](windows-find-region-scan.csv) · [Recorded range samples](windows-find-visible-range.csv)
+
+## Follow-up dependency upgrade
+
 [Dependabot #24](https://github.com/Quetzalcohuatl/fastmarkdownviewer/pull/24)
 proposes the next graphics versions. Its Windows and native checks failed on
 API compatibility, including the changed SVG font and image interfaces.

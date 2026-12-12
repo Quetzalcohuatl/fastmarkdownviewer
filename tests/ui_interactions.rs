@@ -661,6 +661,41 @@ fn system_theme_and_common_windows_scale_factors_render_without_panicking() {
 }
 
 #[test]
+fn find_jumps_to_an_offscreen_match_with_many_results() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    write!(
+        file,
+        "{}",
+        "Match **needle** in this paragraph.\n\n".repeat(96)
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut app = ViewerApp::new(InitialState::Path(file.path().to_owned()));
+    run_frame(&context, &mut app, input(Vec::new()));
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![key(egui::Key::F, egui::Modifiers::COMMAND)]),
+    );
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![egui::Event::Text("needle".into())]),
+    );
+    assert_eq!(app.search_status(), Some((1, 96)));
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![key(egui::Key::Enter, egui::Modifiers::SHIFT)]),
+    );
+    for _ in 0..20 {
+        run_frame(&context, &mut app, input(Vec::new()));
+    }
+    assert_eq!(app.search_status(), Some((96, 96)));
+    assert!(app.document_scroll_offset() > 500.0);
+}
+
+#[test]
 fn find_searches_rendered_text_and_code_without_stealing_typing_keys() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     write!(

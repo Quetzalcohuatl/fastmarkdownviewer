@@ -437,15 +437,26 @@ impl ViewerWindow {
                     ui.close();
                 }
                 ui.separator();
-                if ui.add_enabled(!self.tabs.is_empty(), egui::Button::new(crate::platform::shortcut_label("Reload    F5 / Ctrl+R"))).clicked() {
+                if ui
+                    .add_enabled(
+                        !self.tabs.is_empty(),
+                        egui::Button::new(crate::platform::shortcut_label("Reload    F5 / Ctrl+R")),
+                    )
+                    .clicked()
+                {
                     self.reload(ui.ctx());
                     ui.close();
                 }
                 if ui.button("Close window").clicked() {
                     self.close_requested = true;
                 }
-                if ui.button("Quit application").on_hover_text("Save all open windows and tabs, then exit.").clicked() {
-                    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::new("quit_application"), true));
+                if ui
+                    .button("Quit application")
+                    .on_hover_text("Save all open windows and tabs, then exit.")
+                    .clicked()
+                {
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(egui::Id::new("quit_application"), true));
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
             });
@@ -456,41 +467,7 @@ impl ViewerWindow {
             {
                 self.open_find();
             }
-            ui.menu_button("Settings", |ui| {
-                let wrap_id = egui::Id::new("word_wrap");
-                let mut wrap = ui.ctx().data(|data| data.get_temp::<bool>(wrap_id).unwrap_or(true));
-                if ui.checkbox(&mut wrap, "Word wrap").on_hover_text("Wrap prose, table cells, and code. Shared by this session's windows.").changed() {
-                    ui.ctx().data_mut(|data| data.insert_temp(wrap_id, wrap));
-                    ui.ctx().request_repaint();
-                }
-                crate::appearance::DocumentWidth::menu(ui);
-                ui.checkbox(&mut self.show_outline, crate::platform::shortcut_label("Outline sidebar    Ctrl+H"));
-                let mut automatic = crate::network::automatic_images(ui.ctx());
-                if ui.checkbox(&mut automatic, "Automatically load remote images").on_hover_text("Shared by this session's windows. Turning off hides remote images and stops new automatic requests; requests already running may finish.").changed() {
-                    crate::network::set_automatic_images(ui.ctx(), automatic);
-                }
-                ui.separator();
-                let mut theme = *self.theme.lock().expect("appearance lock");
-                let previous = theme;
-                ui.menu_button(format!("Color theme: {}", theme.label()), |ui| {
-                    for choice in ThemeChoice::ALL {
-                        if ui.radio_value(&mut theme, choice, choice.label()).clicked() {
-                            ui.close();
-                        }
-                    }
-                });
-                if theme != previous {
-                    *self.theme.lock().expect("appearance lock") = theme;
-                    theme.apply(ui.ctx());
-                }
-                crate::fonts::menu(ui);
-
-                ui.separator();
-                crate::appearance::text_size_menu(ui);
-                ui.label(format!("Interface zoom: {:.0}%", ui.ctx().zoom_factor() * 100.0));
-                egui::gui_zoom::zoom_menu_buttons(ui);
-                ui.weak("Appearance is shared by this session’s windows.");
-            });
+            ui.menu_button("Settings", |ui| self.settings_menu(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let handle = ui
                     .add(
@@ -503,11 +480,19 @@ impl ViewerWindow {
                     .on_hover_and_drag_cursor(egui::CursorIcon::Grab)
                     .on_hover_text("Move this window");
                 handle.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "Move this window")
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        ui.is_enabled(),
+                        "Move this window",
+                    )
                 });
                 for x in [-5.0, 0.0, 5.0] {
                     for y in [-2.5, 2.5] {
-                        ui.painter().circle_filled(handle.rect.center() + egui::vec2(x, y), 1.4, text);
+                        ui.painter().circle_filled(
+                            handle.rect.center() + egui::vec2(x, y),
+                            1.4,
+                            text,
+                        );
                     }
                 }
                 if handle.drag_started_by(egui::PointerButton::Primary) {
@@ -516,6 +501,54 @@ impl ViewerWindow {
             });
         });
         bar.end(ui);
+    }
+
+    fn settings_menu(&mut self, ui: &mut egui::Ui) {
+        let wrap_id = egui::Id::new("word_wrap");
+        let mut wrap = ui
+            .ctx()
+            .data(|data| data.get_temp::<bool>(wrap_id).unwrap_or(true));
+        if ui
+            .checkbox(&mut wrap, "Word wrap")
+            .on_hover_text("Wrap prose, table cells, and code. Shared by this session's windows.")
+            .changed()
+        {
+            ui.ctx().data_mut(|data| data.insert_temp(wrap_id, wrap));
+            ui.ctx().request_repaint();
+        }
+        crate::appearance::DocumentWidth::menu(ui);
+        ui.checkbox(
+            &mut self.show_outline,
+            crate::platform::shortcut_label("Outline sidebar    Ctrl+H"),
+        );
+        let mut automatic = crate::network::automatic_images(ui.ctx());
+        if ui.checkbox(&mut automatic, "Automatically load remote images").on_hover_text("Shared by this session's windows. Turning off hides remote images and stops new automatic requests; requests already running may finish.").changed() {
+            crate::network::set_automatic_images(ui.ctx(), automatic);
+        }
+        ui.separator();
+        let mut theme = *self.theme.lock().expect("appearance lock");
+        let previous = theme;
+        ui.menu_button(format!("Color theme: {}", theme.label()), |ui| {
+            for choice in ThemeChoice::ALL {
+                if ui.radio_value(&mut theme, choice, choice.label()).clicked() {
+                    ui.close();
+                }
+            }
+        });
+        if theme != previous {
+            *self.theme.lock().expect("appearance lock") = theme;
+            theme.apply(ui.ctx());
+        }
+        crate::fonts::menu(ui);
+
+        ui.separator();
+        crate::appearance::text_size_menu(ui);
+        ui.label(format!(
+            "Interface zoom: {:.0}%",
+            ui.ctx().zoom_factor() * 100.0
+        ));
+        egui::gui_zoom::zoom_menu_buttons(ui);
+        ui.weak("Appearance is shared by this session’s windows.");
     }
 
     fn open_find(&mut self) {

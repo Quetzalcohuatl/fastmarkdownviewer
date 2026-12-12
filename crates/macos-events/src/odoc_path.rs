@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub(crate) const MAX_BOOKMARK_BYTES: usize = 256 * 1024;
 const MAX_COMPONENTS: usize = 128;
 const MAX_COMPONENT_BYTES: usize = 1024;
+const MAX_CANDIDATES: usize = 16;
 
 pub(crate) fn bookmark_chain(data: &[u8]) -> Option<PathBuf> {
     if !data.starts_with(b"book") || data.len() > MAX_BOOKMARK_BYTES {
@@ -14,6 +15,7 @@ pub(crate) fn bookmark_chain(data: &[u8]) -> Option<PathBuf> {
     }
 
     let mut scan = 4;
+    let mut checked = 0;
     let mut candidate = None;
     while scan < data.len() {
         let Some((first, mut end)) = component_at(data, scan) else {
@@ -30,13 +32,19 @@ pub(crate) fn bookmark_chain(data: &[u8]) -> Option<PathBuf> {
         }
         scan = end;
         if let Some(path) = absolute_path(&components) {
-            if candidate.is_some() {
+            checked += 1;
+            if checked > MAX_CANDIDATES {
                 return None;
             }
-            candidate = Some(path);
+            if path.is_file() {
+                if candidate.as_ref().is_some_and(|previous| *previous != path) {
+                    return None;
+                }
+                candidate = Some(path);
+            }
         }
     }
-    candidate.filter(|path| path.is_file())
+    candidate
 }
 
 /// The length and type are little-endian. Records contain raw UTF-8 names and
@@ -223,17 +231,30 @@ mod tests {
     }
 
     #[test]
-    fn rejects_ambiguous_or_non_literal_components() {
+    fn rejects_non_literal_components() {
         for invalid in [&b".."[..], b"folder/name", b"\xff"] {
             assert_eq!(
                 super::absolute_path(&[b"tmp", invalid, b"document.md"]),
                 None
             );
         }
-        let mut data = blob(&["tmp", "one.md"], "/tmp/one.md");
-        for name in [b"tmp".as_slice(), b"two.md"] {
-            push_record(&mut data, 0x0101, name);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_two_distinct_existing_candidates() {
+        let directory = std::env::temp_dir().join(format!("fmv-ambiguous-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let first = directory.join("one.md");
+        let second = directory.join("two.md");
+        std::fs::write(&first, "first").unwrap();
+        let mut data = blob(&components_of(&first), first.to_str().unwrap());
+        for name in components_of(&second) {
+            push_record(&mut data, 0x0101, name.as_bytes());
         }
+        assert_eq!(bookmark_chain(&data), Some(first));
+        std::fs::write(&second, "second").unwrap();
         assert_eq!(bookmark_chain(&data), None);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

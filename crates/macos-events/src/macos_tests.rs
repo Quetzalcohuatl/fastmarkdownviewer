@@ -86,13 +86,10 @@ fn an_empty_list_or_a_null_direct_object_yields_no_path() {
     );
 }
 
-/// The Ventura failure on Apple's own bookmark bytes, measured on macOS 13.3 only: for an NSURL
-/// bookmark of a file under an NFC-named directory, as a `'bmrk'` item (the
-/// Finder/`open` shape), the handler's raw decode delivers the on-disk NFC path, in
-/// a list and as the direct object itself. Whether `fileURLValue` resolves it is
-/// noted, not asserted: on 13.3 it cannot, in-process.
+/// A Foundation bookmark for an NFC filename retains the on-disk spelling when
+/// opened as a list item or as the direct object.
 #[test]
-fn an_nfc_bookmark_that_file_url_value_cannot_resolve_is_delivered() {
+fn an_nfc_bookmark_keeps_its_filename_spelling() {
     // A bookmark records the resolved path, and the temp dir is under the /var symlink.
     let temp = std::env::temp_dir().canonicalize().expect("the temp dir");
     let directory = temp.join(format!("fmv-bookmark-{}", std::process::id()));
@@ -118,23 +115,12 @@ fn an_nfc_bookmark_that_file_url_value_cannot_resolve_is_delivered() {
         msg_send![NSAppleEventDescriptor::class(), descriptorWithDescriptorType: u32::from_be_bytes(*b"bmrk"), data: &*data]
     };
     let bookmark = bookmark.expect("a 'bmrk' descriptor");
-    // The handler first, in a list and as the direct object.
-    assert_eq!(odoc_paths(&list(&[&bookmark])), std::slice::from_ref(&file));
-    assert_eq!(odoc_paths(&bookmark), std::slice::from_ref(&file));
-    // The raw decode alone, without the NSURL step: where fileURLValue resolves this
-    // bookmark, the two checks above could also pass through NSURL.
     assert_eq!(
         crate::odoc_path::bookmark_chain(&data.to_vec()).as_ref(),
         Some(&file)
     );
-    // The Ventura premise, measured on macOS 13.3: fileURLValue cannot resolve this bookmark.
-    // Where it can, the decode above still holds; only the premise is gone, so say so
-    // instead of failing.
-    if bookmark.fileURLValue().is_some() {
-        eprintln!(
-            "note: fileURLValue resolved an NFC bookmark here; the Ventura premise does not hold on this macOS"
-        );
-    }
+    assert_eq!(odoc_paths(&list(&[&bookmark])), std::slice::from_ref(&file));
+    assert_eq!(odoc_paths(&bookmark), std::slice::from_ref(&file));
     std::fs::remove_dir_all(&directory).expect("clean up");
 }
 

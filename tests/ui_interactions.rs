@@ -664,6 +664,139 @@ fn system_theme_and_common_windows_scale_factors_render_without_panicking() {
     }
 }
 
+fn painted_text(output: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+    output.shapes.iter().find_map(|clipped| {
+        let egui::Shape::Text(shape) = &clipped.shape else {
+            return None;
+        };
+        let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+        (shape.galley.text() == text && clipped.clip_rect.contains(rect.center())).then_some(rect)
+    })
+}
+
+fn primary_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn settle_scroll(context: &egui::Context, app: &mut ViewerApp) -> egui::FullOutput {
+    for _ in 0..60 {
+        run_frame(context, app, input(Vec::new()));
+    }
+    run_frame(context, app, input(Vec::new()))
+}
+
+fn large_document() -> tempfile::NamedTempFile {
+    let padding = format!("{}\n\n", "Ordinary text in these paragraphs. ".repeat(12));
+    let mut file = tempfile::Builder::new().suffix(".md").tempfile().unwrap();
+    write!(
+        file,
+        "[Jump to target](#target)\n\nFirst needle.\n\n{}# Target\n\nSelectable regression sentence.\n\nLast needle.\n\n{}",
+        padding.repeat(340),
+        padding.repeat(12),
+    )
+    .unwrap();
+    file
+}
+
+#[test]
+fn large_document_heading_jump_selection_and_reading_position() {
+    const SELECTABLE: &str = "Selectable regression sentence.";
+    let file = large_document();
+    let context = egui::Context::default();
+    let mut app = ViewerApp::new(InitialState::Path(file.path().to_owned()));
+    let initial = run_frame(&context, &mut app, input(Vec::new()));
+    let jump = painted_text(&initial, "Jump to target").unwrap().center();
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![
+            egui::Event::PointerMoved(jump),
+            primary_button(jump, true),
+            primary_button(jump, false),
+        ]),
+    );
+    let after_jump = settle_scroll(&context, &mut app);
+    let target = painted_text(&after_jump, "Target").expect("offscreen heading was not revealed");
+    assert!(app.document_scroll_offset() > 10_000.0);
+    let text = painted_text(&after_jump, SELECTABLE).unwrap();
+    assert!(text.top() > target.top());
+    let from = egui::pos2(text.left() + 0.2, text.center().y);
+    let to = egui::pos2(text.right() - 0.2, text.center().y);
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![
+            egui::Event::PointerMoved(from),
+            primary_button(from, true),
+        ]),
+    );
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![egui::Event::PointerMoved(to)]),
+    );
+    run_frame(&context, &mut app, input(vec![primary_button(to, false)]));
+    let copied = run_frame(&context, &mut app, input(vec![egui::Event::Copy]));
+    assert!(copied.platform_output.commands.iter().any(|command| {
+        matches!(command, egui::OutputCommand::CopyText(text) if text == SELECTABLE)
+    }));
+
+    let other = tempfile::Builder::new().suffix(".md").tempfile().unwrap();
+    std::fs::write(other.path(), "Second tab").unwrap();
+    let reading_position = app.document_scroll_offset();
+    let mut drop = input(Vec::new());
+    drop.dropped_files
+        .push(Arc::new(TestDrop(other.path().to_owned())));
+    run_frame(&context, &mut app, drop);
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![key(egui::Key::W, egui::Modifiers::COMMAND)]),
+    );
+    let restored = run_frame(&context, &mut app, input(Vec::new()));
+    assert!((app.document_scroll_offset() - reading_position).abs() < 1.0);
+    assert!(painted_text(&restored, SELECTABLE).is_some());
+}
+
+#[test]
+fn large_document_find_reveals_matches_in_far_apart_chunks() {
+    let file = large_document();
+    let context = egui::Context::default();
+    let mut app = ViewerApp::new(InitialState::Path(file.path().to_owned()));
+    run_frame(&context, &mut app, input(Vec::new()));
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![key(egui::Key::F, egui::Modifiers::COMMAND)]),
+    );
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![egui::Event::Text("needle".into())]),
+    );
+    assert_eq!(app.search_status(), Some((1, 2)));
+    let first = settle_scroll(&context, &mut app);
+    assert!(painted_text(&first, "First needle.").is_some());
+    run_frame(
+        &context,
+        &mut app,
+        input(vec![key(egui::Key::Enter, egui::Modifiers::SHIFT)]),
+    );
+    let last = settle_scroll(&context, &mut app);
+    assert_eq!(app.search_status(), Some((2, 2)));
+    assert!(painted_text(&last, "Last needle.").is_some());
+    let selected = egui::Color32::from_rgba_unmultiplied(255, 140, 0, 100);
+    assert!(last.shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Rect(rect)
+            if rect.fill == selected && shape.clip_rect.contains_rect(rect.rect))
+    }));
+}
+
 #[test]
 fn find_jumps_to_an_offscreen_match_with_many_results() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -897,10 +1030,20 @@ fn has_actual_glyph(context: &egui::Context, font: &egui::FontId, character: cha
 
 #[test]
 fn find_reveals_matches_beyond_a_code_blocks_horizontal_viewport() {
+    assert_find_reveals_code_match("");
+}
+
+#[test]
+fn large_document_find_reveals_code_matches_on_both_axes() {
+    let paragraph = format!("{}\n\n", "Padding word. ".repeat(10));
+    assert_find_reveals_code_match(&paragraph.repeat(1_000));
+}
+
+fn assert_find_reveals_code_match(prefix: &str) {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     write!(
         file,
-        "```text\n{}far_away_match\n```",
+        "{prefix}```text\n{}far_away_match\n```",
         "padding ".repeat(60)
     )
     .unwrap();
@@ -918,10 +1061,7 @@ fn find_reveals_matches_beyond_a_code_blocks_horizontal_viewport() {
         &mut app,
         input(vec![egui::Event::Text("far_away_match".into())]),
     );
-    for _ in 0..30 {
-        run_frame(&context, &mut app, input(Vec::new()));
-    }
-    let output = run_frame(&context, &mut app, input(Vec::new()));
+    let output = settle_scroll(&context, &mut app);
     let highlight = egui::Color32::from_rgba_unmultiplied(255, 140, 0, 100);
     assert!(output.shapes.iter().any(|shape| {
         matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == highlight && shape.clip_rect.contains_rect(rect.rect))

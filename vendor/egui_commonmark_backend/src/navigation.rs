@@ -26,6 +26,7 @@ pub struct Navigation {
     pub headings: Vec<Heading>,
     pub capture_text: bool,
     pub scroll_target: Option<Range<usize>>,
+    text_offset: usize,
 }
 
 impl Default for Navigation {
@@ -36,15 +37,22 @@ impl Default for Navigation {
             headings: Vec::new(),
             capture_text: true,
             scroll_target: None,
+            text_offset: 0,
         }
     }
 }
 
 impl Navigation {
     pub fn clear(&mut self) {
-        self.text.clear();
+        self.begin_text_chunk(0);
         self.regions.clear();
         self.headings.clear();
+    }
+
+    /// Start collecting a chunk while keeping earlier screen regions in document byte order.
+    pub fn begin_text_chunk(&mut self, document_offset: usize) {
+        self.text.clear();
+        self.text_offset = document_offset;
     }
 
     pub fn separator(&mut self, separator: &str) {
@@ -57,7 +65,7 @@ impl Navigation {
         if !self.capture_text {
             return;
         }
-        let start = self.text.len();
+        let start = self.text_offset + self.text.len();
         self.text.push_str(galley.text());
         let char_offsets = if galley.text().is_ascii() {
             None
@@ -72,7 +80,7 @@ impl Navigation {
             )
         };
         self.regions.push(TextRegion {
-            bytes: start..self.text.len(),
+            bytes: start..self.text_offset + self.text.len(),
             position,
             galley,
             clip,

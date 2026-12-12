@@ -12,9 +12,12 @@ parser.add_argument('--candidate', type=Path, required=True)
 parser.add_argument('--fixtures', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--runs', type=int, default=5)
+parser.add_argument('--fixture', action='append', help='Fixture filename, repeat to select several')
+parser.add_argument('--find-query', help='Open Find with this query before scrolling')
 args = parser.parse_args()
+fixtures = args.fixture or ['ordinary-5k.md', 'gfm-math-images-100k.md', 'stress-2m.md', 'images.md']
 jobs = [(variant, fixture, run) for variant in ['baseline', 'candidate']
-        for fixture in ['ordinary-5k.md', 'gfm-math-images-100k.md', 'stress-2m.md', 'images.md']
+        for fixture in fixtures
         for run in range(1, args.runs + 1)]
 random.Random(20261001).shuffle(jobs)
 args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -26,7 +29,10 @@ with args.output.open('w', newline='', encoding='utf-8') as output:
     for variant, fixture, run in jobs:
         binary = getattr(args, variant).resolve()
         path = (args.fixtures / fixture).resolve()
-        result = subprocess.run([str(binary), str(path)], input='\n\n\n', capture_output=True,
+        command = [str(binary), str(path)]
+        if args.find_query is not None:
+            command.append(args.find_query)
+        result = subprocess.run(command, input='\n\n\n', capture_output=True,
                                 text=True, timeout=120, check=True)
         values = next(line.removeprefix('SCROLL ') for line in result.stdout.splitlines()
                       if line.startswith('SCROLL ')).split(',')

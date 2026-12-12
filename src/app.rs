@@ -87,6 +87,7 @@ struct DocumentTab {
     id: u64,
     document: Document,
     markdown_cache: CommonMarkCache,
+    document_layout: egui_commonmark::DocumentLayout,
     math: MathRenderer,
     mermaid: crate::mermaid::MermaidRenderer,
     scroll_offset: f32,
@@ -232,6 +233,7 @@ impl ViewerWindow {
                     id: self.tab_ids.fetch_add(1, Ordering::Relaxed),
                     document,
                     markdown_cache: CommonMarkCache::default(),
+                    document_layout: egui_commonmark::DocumentLayout::default(),
                     math: MathRenderer::default(),
                     mermaid: crate::mermaid::MermaidRenderer::default(),
                     scroll_offset: 0.0,
@@ -277,6 +279,7 @@ impl ViewerWindow {
                 tab.load_error = None;
                 tab.navigation_error = None;
                 tab.markdown_cache = CommonMarkCache::default();
+                tab.document_layout = egui_commonmark::DocumentLayout::default();
                 tab.math = MathRenderer::default();
                 tab.mermaid = crate::mermaid::MermaidRenderer::default();
                 tab.heading_target = None;
@@ -765,6 +768,7 @@ impl ViewerWindow {
         }
         tab.document = document;
         tab.markdown_cache = CommonMarkCache::default();
+        tab.document_layout = egui_commonmark::DocumentLayout::default();
         tab.math = MathRenderer::default();
         tab.mermaid = crate::mermaid::MermaidRenderer::default();
         tab.heading_target = None;
@@ -1031,13 +1035,21 @@ impl ViewerWindow {
                 });
         }
         tab.apply_keyboard_scroll(ui.ctx(), ui.available_height());
-        // Keep the complete parser stream intact: upstream's virtualized path can split nested lists.
+        // Offscreen document nodes remain available while a screen reader is active.
+        let virtualized = tab.document.source.len() >= 128 * 1024
+            && ui
+                .ctx()
+                .accesskit_node_builder(ui.unique_id(), |_| ())
+                .is_none();
         let output = ui
             .scope(|ui| {
                 // Reserve space for visible bars instead of fading overlays over text.
                 // Nested table/code scroll areas inherit the same style.
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                 ui.spacing_mut().scroll.content_margin = egui::Margin::same(4);
+                // The solid bar animates its allocation during opening. Reserve its
+                // final width so that a large document needs only one measurement.
+                let reading_width = ui.available_width() - ui.spacing().scroll.allocated_width();
                 egui::ScrollArea::both()
                     .id_salt(("document", tab.id))
                     .vertical_scroll_offset(tab.scroll_offset)
@@ -1047,8 +1059,13 @@ impl ViewerWindow {
                         // Keep prose wrapping to the visible viewport, while allowing
                         // oversized objects to grow the scrollable content bounds.
                         let width = crate::appearance::DocumentWidth::current(ui.ctx());
-                        ui.set_max_width(width.available(viewport.width() - 8.0));
-                        tab.document_ui(ui);
+                        let available = if virtualized {
+                            reading_width
+                        } else {
+                            viewport.width()
+                        };
+                        ui.set_max_width(width.available(available - 8.0));
+                        tab.document_ui(ui, virtualized);
                     })
             })
             .inner;
@@ -1206,6 +1223,7 @@ impl ViewerWindow {
                     base_uri: String::new(),
                 },
                 markdown_cache: CommonMarkCache::default(),
+                document_layout: egui_commonmark::DocumentLayout::default(),
                 math: MathRenderer::default(),
                 mermaid: crate::mermaid::MermaidRenderer::default(),
                 scroll_offset: tab.scroll,
@@ -1281,40 +1299,34 @@ impl DocumentTab {
         }
     }
 
-    fn document_ui(&mut self, ui: &mut egui::Ui) {
+    fn document_ui(&mut self, ui: &mut egui::Ui, virtualized: bool) {
         crate::appearance::scale_document_text(ui);
-        let document = &self.document;
         self.markdown_cache.navigation.capture_text = self.search.open;
         self.markdown_cache.navigation.clear();
-        let math = self.math.clone();
-        let render_math = move |ui: &mut egui::Ui, formula: &str, inline: bool| {
-            math.show(ui, formula, inline);
-        };
-        let mermaid = self.mermaid.clone();
-        let render_diagram = move |ui: &mut egui::Ui, source: &str| mermaid.show(ui, source);
-        let references = self.image_uris.clone();
-        let image_gate = move |ui: &mut egui::Ui, uri: &str, alt: &str| {
-            references
-                .lock()
-                .expect("image references lock")
-                .insert(uri.to_owned());
-            crate::network::image_placeholder(ui, uri, alt)
-        };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let max_image_width = ui.available_width().max(1.0) as usize;
-        CommonMarkViewer::new()
-            .wrap(ui.ctx().data(|data| {
-                data.get_temp::<bool>(egui::Id::unique("word_wrap"))
-                    .unwrap_or(true)
-            }))
-            .default_implicit_uri_scheme(document.base_uri.clone())
-            .max_image_width(Some(max_image_width))
-            .show_alt_text_on_hover(true)
-            .enable_scroll_to_heading(true)
-            .render_math_fn(Some(&render_math))
-            .render_diagram_fn(Some(&render_diagram))
-            .image_gate(Some(&image_gate))
-            .show(ui, &mut self.markdown_cache, &document.source);
+        if virtualized
+            && self.search.open
+            && let Some((text, _)) = self.document_layout.search_view()
+        {
+            self.search.update_matches(text, ui.ctx());
+            if self.search.jump {
+                self.markdown_cache.navigation.scroll_target =
+                    self.search.matches.get(self.search.selected).cloned();
+            }
+        } else if !self.search.open {
+            self.markdown_cache.navigation.scroll_target = None;
+        }
+        let changed_above_viewport = self.render_markdown(ui, virtualized);
+        if changed_above_viewport.abs() >= 1.0
+            && !self.search.jump
+            && self.heading_target.is_none()
+            && self.fragment_target.is_none()
+            && self.restore_scroll.is_none()
+        {
+            ui.scroll_with_delta_animation(
+                egui::vec2(0.0, -changed_above_viewport),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
         let navigation = &mut self.markdown_cache.navigation;
         navigation.scroll_target = None;
         if let Some(fragment) = self.fragment_target.take() {
@@ -1352,6 +1364,52 @@ impl DocumentTab {
                 Some(egui::Align::TOP),
             );
         }
-        self.search.paint(ui, navigation);
+        let search_view = virtualized
+            .then(|| self.document_layout.search_view())
+            .flatten();
+        self.search.paint(ui, navigation, search_view);
+    }
+
+    fn render_markdown(&mut self, ui: &mut egui::Ui, virtualized: bool) -> f32 {
+        let document = &self.document;
+        let math = self.math.clone();
+        let render_math = move |ui: &mut egui::Ui, formula: &str, inline: bool| {
+            math.show(ui, formula, inline);
+        };
+        let mermaid = self.mermaid.clone();
+        let render_diagram = move |ui: &mut egui::Ui, source: &str| mermaid.show(ui, source);
+        let references = self.image_uris.clone();
+        let image_gate = move |ui: &mut egui::Ui, uri: &str, alt: &str| {
+            references
+                .lock()
+                .expect("image references lock")
+                .insert(uri.to_owned());
+            crate::network::image_placeholder(ui, uri, alt)
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let max_image_width = ui.available_width().max(1.0) as usize;
+        let viewer = CommonMarkViewer::new()
+            .wrap(ui.ctx().data(|data| {
+                data.get_temp::<bool>(egui::Id::unique("word_wrap"))
+                    .unwrap_or(true)
+            }))
+            .default_implicit_uri_scheme(document.base_uri.clone())
+            .max_image_width(Some(max_image_width))
+            .show_alt_text_on_hover(true)
+            .enable_scroll_to_heading(true)
+            .render_math_fn(Some(&render_math))
+            .render_diagram_fn(Some(&render_diagram))
+            .image_gate(Some(&image_gate));
+        if virtualized {
+            viewer.show_viewport(
+                ui,
+                &mut self.markdown_cache,
+                &document.source,
+                &mut self.document_layout,
+            )
+        } else {
+            viewer.show(ui, &mut self.markdown_cache, &document.source);
+            0.0
+        }
     }
 }

@@ -38,23 +38,49 @@ impl Search {
         }
     }
 
-    pub fn paint(&mut self, ui: &mut egui::Ui, navigation: &mut Navigation) {
+    pub fn update_matches(&mut self, text: &str, context: &egui::Context) {
+        if !self
+            .previous
+            .as_ref()
+            .is_some_and(|(query, case_sensitive)| {
+                *query == self.query && *case_sensitive == self.case_sensitive
+            })
+        {
+            self.matches = find(text, &self.query, self.case_sensitive);
+            self.selected = 0;
+            self.jump = !std::mem::take(&mut self.preserve_position);
+            self.previous = Some((self.query.clone(), self.case_sensitive));
+            context.request_repaint();
+        }
+    }
+
+    pub fn paint(
+        &mut self,
+        ui: &mut egui::Ui,
+        navigation: &mut Navigation,
+        view: Option<(&str, &Range<usize>)>,
+    ) {
         if !self.open {
             return;
         }
-        let signature = (self.query.clone(), self.case_sensitive);
-        if self.previous.as_ref() != Some(&signature) {
-            self.matches = find(&navigation.text, &self.query, self.case_sensitive);
-            self.selected = 0;
-            self.jump = !std::mem::take(&mut self.preserve_position);
-            self.previous = Some(signature);
-            ui.ctx().request_repaint();
-        }
+        self.update_matches(
+            view.map_or(navigation.text.as_str(), |(text, _)| text),
+            ui.ctx(),
+        );
         if self.jump {
             navigation.scroll_target = self.matches.get(self.selected).cloned();
             ui.ctx().request_repaint();
         }
-        for (index, range) in self.matches.iter().enumerate() {
+        let visible = view.map_or(0..self.matches.len(), |(_, bytes)| {
+            let start = self.matches.partition_point(|hit| hit.end <= bytes.start);
+            let end = start + self.matches[start..].partition_point(|hit| hit.start < bytes.end);
+            start..end
+        });
+        let offscreen_target =
+            (self.jump && self.selected < self.matches.len() && !visible.contains(&self.selected))
+                .then_some(self.selected);
+        for index in visible.chain(offscreen_target) {
+            let range = &self.matches[index];
             let rects = if self.jump && index == self.selected {
                 navigation.match_rects(range.clone())
             } else {

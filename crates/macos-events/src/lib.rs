@@ -1,8 +1,8 @@
 //! Main-thread Apple-event adapter. The viewer consumes only safe Rust messages.
 //!
-//! Open-documents events accept single-file and list descriptors. Foundation
-//! resolves each item first. For an unresolved bookmark, the adapter can recover
-//! the exact spelling of an existing path from its recorded name components.
+//! Open-documents events accept single-file and list descriptors. The adapter
+//! can preserve a bookmark's recorded spelling when it points to the same file,
+//! or recover an existing path when Foundation cannot resolve the bookmark.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(target_os = "macos")]
 
@@ -20,7 +20,7 @@ use objc2_foundation::{
     MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification,
     NSNotificationCenter, NSObject, NSObjectProtocol, ns_string,
 };
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, io::ErrorKind, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
 
 /// Longest URL, in bytes, that is queued. A longer one is dropped, not cut short.
 pub const MAX_URL_BYTES: usize = 8192;
@@ -123,23 +123,41 @@ fn odoc_paths(direct: &NSAppleEventDescriptor) -> Vec<PathBuf> {
 }
 
 fn document_path(item: &NSAppleEventDescriptor) -> Option<PathBuf> {
-    if let Some(url) = item.fileURLValue()
-        && url.isFileURL()
-        && let Some(path) = url.path()
-    {
-        return Some(PathBuf::from(path.to_string()));
-    }
+    let resolved = item
+        .fileURLValue()
+        .filter(|url| url.isFileURL())
+        .and_then(|url| url.path())
+        .map(|path| PathBuf::from(path.to_string()));
 
     // SAFETY: descriptorType returns a DescType, a four-character code with a u32 ABI.
     let descriptor_type: u32 = unsafe { msg_send![item, descriptorType] };
     if descriptor_type != u32::from_be_bytes(*b"bmrk") {
-        return None;
+        return resolved;
     }
     let data = item.data();
     if data.length() > odoc_path::MAX_BOOKMARK_BYTES {
-        return None;
+        return resolved;
     }
-    odoc_path::bookmark_chain(&data.to_vec())
+    let Some(recorded) = odoc_path::bookmark_chain(&data.to_vec()) else {
+        return resolved;
+    };
+    let Some(resolved) = resolved else {
+        return Some(recorded);
+    };
+    if resolved == recorded {
+        return Some(resolved);
+    }
+
+    // A bookmark can resolve a moved file. Keep Foundation's choice if the
+    // recorded path now names a different file.
+    let use_recorded = match (resolved.metadata(), recorded.metadata()) {
+        (Ok(resolved), Ok(recorded)) => {
+            resolved.dev() == recorded.dev() && resolved.ino() == recorded.ino()
+        }
+        (Err(error), Ok(recorded)) => error.kind() == ErrorKind::NotFound && recorded.is_file(),
+        _ => false,
+    };
+    Some(if use_recorded { recorded } else { resolved })
 }
 
 fn event_url(direct: &NSAppleEventDescriptor) -> Option<String> {

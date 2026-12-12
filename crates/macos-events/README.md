@@ -6,10 +6,10 @@ before the event loop and again at will-finish-launching so Finder's cold launch
 event reaches the queue. Later events wake the root egui viewport; the viewer
 uses its existing loading, deduplication, and normal-exit paths.
 
-Open-documents events use Foundation URL resolution. When a bookmark cannot
-resolve, the adapter can recover an existing file path from its exact name
-components. This covers accented names observed on macOS 13. A single file
-descriptor and a list of files are both accepted.
+Open-documents events use Foundation URL resolution. The adapter can recover an
+existing path from a bookmark and preserve the recorded filename spelling when
+Foundation resolves the same file. A single file descriptor and a list of files
+are both accepted.
 
 The adapter also adds standard responder-chain Edit shortcuts for native file
 dialog text fields. An Apple-event quit aborts an active modal panel before

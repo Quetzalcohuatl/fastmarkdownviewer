@@ -68,6 +68,11 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev xvfb fonts-dejavu-core fonts-noto-core fonts-noto-cjk weston openbox xdotool xclip scrot xdg-desktop-portal-gtk
       - name: Install Rust
         run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
+      - name: Verify the macOS Apple event adapter
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy --locked -p fmv-macos-events --all-targets --no-deps -- -D warnings
+          cargo test --locked -p fmv-macos-events
       - name: Check source
         run: |
           python3 scripts/test-icons.py
@@ -75,11 +80,6 @@ jobs:
           cargo clippy --locked --all-targets --no-deps -- -D warnings
           cargo test --locked --all-targets
           cargo test --locked -p fmv-egui-commonmark-backend --lib
-      - name: Verify the macOS Apple event adapter
-        if: runner.os == 'macOS'
-        run: |
-          cargo clippy --locked -p fmv-macos-events --all-targets --no-deps -- -D warnings
-          cargo test --locked -p fmv-macos-events -- --nocapture
       - name: Build optimized executable and capture tool
         run: cargo build --locked --release --bin FastMarkdownViewer --example visual_check
       - name: Cache compiled artifacts before native acceptance

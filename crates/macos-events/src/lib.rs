@@ -1,6 +1,17 @@
 //! Main-thread Apple-event adapter. The viewer consumes only safe Rust messages.
+//!
+//! Open-documents events accept single-file and list descriptors. The adapter
+//! can preserve a bookmark's recorded spelling when it points to the same file,
+//! or recover an existing path when Foundation cannot resolve the bookmark.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(target_os = "macos")]
+
+/// Byte-level odoc decoding, independent of Objective-C.
+mod odoc_path;
+
+/// The open-documents handler's walk and decode on real `NSAppleEventDescriptor`s.
+#[cfg(test)]
+mod macos_tests;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -9,10 +20,18 @@ use objc2_foundation::{
     MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification,
     NSNotificationCenter, NSObject, NSObjectProtocol, ns_string,
 };
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, io::ErrorKind, os::unix::fs::MetadataExt, path::PathBuf, rc::Rc};
 
+/// Longest URL, in bytes, that is queued. A longer one is dropped, not cut short.
+pub const MAX_URL_BYTES: usize = 8192;
+
+#[non_exhaustive]
 pub enum Event {
     Open(Vec<PathBuf>),
+    /// A GetURL event: a link the system handed to the app (`mailto:`, or any scheme the
+    /// bundle declares in `CFBundleURLTypes`). The text is not checked beyond its length
+    /// ([`MAX_URL_BYTES`]); the app decides which schemes it accepts.
+    Url(String),
     Quit,
 }
 
@@ -56,16 +75,24 @@ define_class!(
         #[unsafe(method(openDocuments:withReplyEvent:))]
         fn open(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
             // SAFETY: keyDirectObject ('----') is an AEKeyword/u32; Cocoa returns a nullable descriptor.
-            let list: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+            let direct: Option<Retained<NSAppleEventDescriptor>> = unsafe {
                 msg_send![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")]
             };
-            let Some(list) = list else { return; };
-            let paths = (1..=list.numberOfItems()).filter_map(|index| {
-                let url = list.descriptorAtIndex(index)?.fileURLValue()?;
-                if !url.isFileURL() { return None; }
-                Some(PathBuf::from(url.path()?.to_string()))
-            }).collect::<Vec<_>>();
+            let Some(direct) = direct else { return; };
+            let paths = odoc_paths(&direct);
             if !paths.is_empty() { self.ivars().push(Event::Open(paths)); }
+        }
+
+        // SAFETY: Apple-event selectors take two NSAppleEventDescriptor objects and return void.
+        #[unsafe(method(getURL:withReplyEvent:))]
+        fn get_url(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
+            // SAFETY: keyDirectObject ('----') is an AEKeyword/u32; Cocoa returns a nullable descriptor.
+            let direct: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+                msg_send![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")]
+            };
+            if let Some(url) = direct.as_deref().and_then(event_url) {
+                self.ivars().push(Event::Url(url));
+            }
         }
 
         #[unsafe(method(quitApplication:withReplyEvent:))]
@@ -78,6 +105,65 @@ define_class!(
         }
     }
 );
+
+fn odoc_paths(direct: &NSAppleEventDescriptor) -> Vec<PathBuf> {
+    let count = direct.numberOfItems();
+    if count == 0 {
+        return document_path(direct).into_iter().collect();
+    }
+
+    (1..=count)
+        .filter_map(|index| {
+            direct
+                .descriptorAtIndex(index)
+                .as_deref()
+                .and_then(document_path)
+        })
+        .collect()
+}
+
+fn document_path(item: &NSAppleEventDescriptor) -> Option<PathBuf> {
+    let resolved = item
+        .fileURLValue()
+        .filter(|url| url.isFileURL())
+        .and_then(|url| url.path())
+        .map(|path| PathBuf::from(path.to_string()));
+
+    // SAFETY: descriptorType returns a DescType, a four-character code with a u32 ABI.
+    let descriptor_type: u32 = unsafe { msg_send![item, descriptorType] };
+    if descriptor_type != u32::from_be_bytes(*b"bmrk") {
+        return resolved;
+    }
+    let data = item.data();
+    if data.length() > odoc_path::MAX_BOOKMARK_BYTES {
+        return resolved;
+    }
+    let Some(recorded) = odoc_path::bookmark_chain(&data.to_vec()) else {
+        return resolved;
+    };
+    let Some(resolved) = resolved else {
+        return Some(recorded);
+    };
+    if resolved == recorded {
+        return Some(resolved);
+    }
+
+    // A bookmark can resolve a moved file. Keep Foundation's choice if the
+    // recorded path now names a different file.
+    let use_recorded = match (resolved.metadata(), recorded.metadata()) {
+        (Ok(resolved), Ok(recorded)) => {
+            resolved.dev() == recorded.dev() && resolved.ino() == recorded.ino()
+        }
+        (Err(error), Ok(recorded)) => error.kind() == ErrorKind::NotFound && recorded.is_file(),
+        _ => false,
+    };
+    Some(if use_recorded { recorded } else { resolved })
+}
+
+fn event_url(direct: &NSAppleEventDescriptor) -> Option<String> {
+    let url = direct.stringValue()?.to_string();
+    (!url.is_empty() && url.len() <= MAX_URL_BYTES).then_some(url)
+}
 
 /// Add responder-chain shortcuts required by native text fields in file dialogs.
 /// Disabled native items leave the viewer's own egui keyboard handling intact.
@@ -122,6 +208,9 @@ impl Handler {
                 andSelector: sel!(openDocuments:withReplyEvent:),
                 forEventClass: u32::from_be_bytes(*b"aevt"), andEventID: u32::from_be_bytes(*b"odoc")];
             let _: () = msg_send![&*manager, setEventHandler: self,
+                andSelector: sel!(getURL:withReplyEvent:),
+                forEventClass: u32::from_be_bytes(*b"GURL"), andEventID: u32::from_be_bytes(*b"GURL")];
+            let _: () = msg_send![&*manager, setEventHandler: self,
                 andSelector: sel!(quitApplication:withReplyEvent:),
                 forEventClass: u32::from_be_bytes(*b"aevt"), andEventID: u32::from_be_bytes(*b"quit")];
         }
@@ -159,8 +248,12 @@ impl Drop for Registration {
         unsafe {
             NSNotificationCenter::defaultCenter().removeObserver(&self.0);
             let manager = NSAppleEventManager::sharedAppleEventManager();
-            for id in [*b"odoc", *b"quit"] {
-                let _: () = msg_send![&*manager, removeEventHandlerForEventClass: u32::from_be_bytes(*b"aevt"),
+            for (class, id) in [
+                (*b"aevt", *b"odoc"),
+                (*b"GURL", *b"GURL"),
+                (*b"aevt", *b"quit"),
+            ] {
+                let _: () = msg_send![&*manager, removeEventHandlerForEventClass: u32::from_be_bytes(class),
                     andEventID: u32::from_be_bytes(id)];
             }
         }

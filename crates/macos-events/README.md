@@ -6,6 +6,11 @@ before the event loop and again at will-finish-launching so Finder's cold launch
 event reaches the queue. Later events wake the root egui viewport; the viewer
 uses its existing loading, deduplication, and normal-exit paths.
 
+Open-documents events use Foundation URL resolution. The adapter can recover an
+existing path from a bookmark and preserve the recorded filename spelling when
+Foundation resolves the same file. A single file descriptor and a list of files
+are both accepted.
+
 The adapter also adds standard responder-chain Edit shortcuts for native file
 dialog text fields. An Apple-event quit aborts an active modal panel before
 queuing the viewer's normal exit, so the nested dialog loop cannot strand it.
@@ -21,3 +26,8 @@ LaunchServices delivery rather than substituting CLI arguments for Finder
 events. This crate uses the existing objc2 stack and is MIT OR Apache-2.0 licensed.
 
 Published as fmv-macos-events. Requires macOS; other targets intentionally expose no API.
+
+GetURL events (`GURL`/`GURL`) arrive as `Event::Url`, for apps whose bundle lists
+URL schemes in `CFBundleURLTypes`. The adapter passes the text on unchecked except
+for its length (`MAX_URL_BYTES`); the app must accept only the schemes it expects.
+`Event` is `#[non_exhaustive]`: match with a wildcard arm.

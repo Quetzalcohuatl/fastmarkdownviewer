@@ -6,11 +6,11 @@ See [desktop installation instructions](docs/CROSS_PLATFORM.md) for Windows x64,
 macOS 15 or later (Apple Silicon and Intel), and Ubuntu 24.04 x64 packages,
 platform requirements, and tested configurations.
 
-> **v0.2.8:** Monokai by default, adjustable document width and text size, theme-aware Mermaid, progressive large-diagram and code rendering, and crisp platform icons. Saved preferences are preserved. Competitor figures below retain their measured v0.2.1 baseline.
+> **v0.2.9** opens files as tabs in the running viewer. Reopening a file brings its tab forward, and you can drag tabs between windows while keeping your place. [Release notes](https://github.com/Quetzalcohuatl/fastmarkdownviewer/releases/tag/v0.2.9)
 
 ## Package managers and enterprise deployment
 
-**WinGet:** Publication is pending Microsoft's validation, review, and indexing. Track [package submissions](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+Quetzalcohuatl.FastMarkdownViewer).
+**WinGet (Windows):** Run `winget install --id Quetzalcohuatl.FastMarkdownViewer -e`. Microsoft has merged the [v0.2.9 package manifest](https://github.com/microsoft/winget-pkgs/pull/504695).
 
 **Binstall (prebuilt):** Install [cargo-binstall](https://github.com/cargo-bins/cargo-binstall#installation) once using its precompiled installer, then run:
 
@@ -30,13 +30,12 @@ FastMarkdownViewer document.md
 
 The [registry distribution guide](docs/REGISTRY_DISTRIBUTION.md) covers installation commands, general internal Cargo mirrors, and mirroring ready-to-run release packages for employee desktops. Existing [release downloads](https://github.com/Quetzalcohuatl/fastmarkdownviewer/releases/latest) are available now.
 
-## See it in 20 seconds
+## See tabs in action
 
-[![Watch the 20-second demo: open Markdown, find a line, and read code, math, and diagrams](docs/demo/poster.png)](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo)
+[![Three Markdown tabs across two FastMarkdownViewer windows](docs/demo/tabs-poster.png)](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo)
 
-**Open a file. Find what matters. Read the details.**
-An edited walkthrough of the real v0.2.2 renderer, with large captions and no audio required.
-[Watch](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo) · [Download MP4](https://quetzalcohuatl.github.io/fastmarkdownviewer/demo/fastmarkdownviewer-20s.mp4) · [Read the transcript](docs/demo/README.md#transcript)
+Watch v0.2.9 open files into tabs, move a tab to a second window, and drag it back.
+[Watch with captions](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo) · [Download the tab demo](docs/demo/tabs.mp4) · [Original reading and Find demo](docs/demo/README.md)
 
 ## Screenshots
 

@@ -56,7 +56,7 @@ name = "FastMarkdownViewer"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts"] }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts"] }
 # FMV registers its bounded loaders; commonmark's loader features are redundant.
 egui_commonmark = { package = "fmv-egui-commonmark", version = "=0.25.0-fmv.4", path = "vendor/egui_commonmark", default-features = false, features = ["pulldown_cmark"] }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }

@@ -198,6 +198,10 @@ fn only_the_window_handle_starts_a_native_drag() {
             .iter()
             .find_map(|(node_id, node)| (*node_id == id).then(|| node.bounds()).flatten())
             .unwrap();
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "egui pointer coordinates are f32"
+        )]
         let position = egui::pos2(
             bounds.x0.midpoint(bounds.x1) as f32,
             bounds.y0.midpoint(bounds.y1) as f32,

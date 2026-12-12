@@ -1,13 +1,8 @@
 //! Main-thread Apple-event adapter. The viewer consumes only safe Rust messages.
 //!
-//! Open-documents (`odoc`) items are decoded from their raw descriptor bytes before
-//! `fileURLValue()` is tried (`odoc_paths`, `odoc_path`), so a path whose on-disk name is
-//! NFC-precomposed is delivered byte-exact where resolving the bookmark fails. Delivery is
-//! best-effort: an item of the event's direct object is delivered when its bytes or NSURL
-//! yield a path, unverified when nothing could verify it, so its failure surfaces through
-//! the viewer's own load error instead of the open doing nothing; an item that yields no
-//! path is dropped, as before. A direct object that is not a list is decoded as the one
-//! item.
+//! Open-documents events accept single-file and list descriptors. Foundation
+//! resolves each item first. For an unresolved bookmark, the adapter can recover
+//! the exact spelling of an existing path from its recorded name components.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg(target_os = "macos")]
 

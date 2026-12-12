@@ -21,6 +21,7 @@ pub struct DocumentLayout {
 struct Chunk {
     end_event: usize,
     size: Vec2,
+    next_row_height: f32,
     headings: Vec<Heading>,
     bytes: Range<usize>,
 }
@@ -90,6 +91,7 @@ impl DocumentLayout {
         let origin = ui.next_widget_position();
         let visible = ui.clip_rect().expand(160.0);
         let mut position = origin;
+        let mut previous_row_height = None;
         let mut old_y = origin.y;
         let mut changed_above_viewport = 0.0;
         let mut widest = 0.0_f32;
@@ -106,7 +108,10 @@ impl DocumentLayout {
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
                         .id(ui.id().with(("markdown-chunk", index)))
-                        .max_rect(Rect::from_min_size(position, egui::vec2(width, 0.0)))
+                        .max_rect(Rect::from_min_size(
+                            position,
+                            egui::vec2(width, previous_row_height.unwrap_or_default()),
+                        ))
                         .layout(
                             egui::Layout::left_to_right(egui::Align::BOTTOM).with_main_wrap(true),
                         ),
@@ -124,7 +129,7 @@ impl DocumentLayout {
                     cache,
                     options,
                     events.by_ref().take(chunk.end_event - start_event),
-                    index == 0,
+                    previous_row_height,
                     index == last_chunk,
                 );
                 if let Some(text) = &mut measuring_text {
@@ -139,6 +144,12 @@ impl DocumentLayout {
                 }
                 next_event = chunk.end_event;
                 chunk.size = child.min_size();
+                chunk.next_row_height = child.cursor().height();
+                if index != last_chunk {
+                    // The continuation starts at the top of the empty row
+                    // already opened by the previous block's trailing newline.
+                    chunk.size.y = child.cursor().top() - position.y;
+                }
                 chunk.headings.clear();
                 chunk.headings.extend(
                     cache.navigation.headings[heading_start..]
@@ -161,6 +172,7 @@ impl DocumentLayout {
             if already_measured && old_y <= ui.clip_rect().top() {
                 changed_above_viewport += chunk.size.y - old_height;
             }
+            previous_row_height = Some(chunk.next_row_height);
             start_event = chunk.end_event;
             position.y += chunk.size.y;
             widest = widest.max(chunk.size.x);

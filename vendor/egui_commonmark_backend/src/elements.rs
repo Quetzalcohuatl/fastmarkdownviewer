@@ -115,6 +115,7 @@ pub fn code_block_with_navigation<'t>(
     // the how to tell `egui` that the text is not editable.
     let scroll = egui::ScrollArea::horizontal()
         .id_salt(ui.next_auto_id())
+        .max_width(max_width)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             let output = egui::TextEdit::multiline(&mut text)

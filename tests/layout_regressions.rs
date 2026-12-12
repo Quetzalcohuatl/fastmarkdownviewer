@@ -341,13 +341,20 @@ fn chunk_boundaries_preserve_nested_blocks_and_reference_links() {
     let mut layout = egui_commonmark::DocumentLayout::default();
     let mut continuous = CommonMarkCache::default();
     let mut chunked = CommonMarkCache::default();
-    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        CommonMarkViewer::new().show(ui, &mut continuous, &source);
-    });
-    output.textures_delta.clear();
-    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        CommonMarkViewer::new().show_viewport(ui, &mut chunked, &source, &mut layout);
-    });
+    let width = 660.0;
+    render(&context, &mut continuous, &source, width, Vec::new());
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 2000.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            CommonMarkViewer::new().show_viewport(ui, &mut chunked, &source, &mut layout);
+        },
+    );
     output.textures_delta.clear();
     assert_eq!(layout.search_view().unwrap().0, continuous.navigation.text);
     assert_eq!(chunked.navigation.headings.len(), 2);

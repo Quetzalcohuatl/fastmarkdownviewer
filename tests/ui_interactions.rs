@@ -1030,10 +1030,20 @@ fn has_actual_glyph(context: &egui::Context, font: &egui::FontId, character: cha
 
 #[test]
 fn find_reveals_matches_beyond_a_code_blocks_horizontal_viewport() {
+    assert_find_reveals_code_match("");
+}
+
+#[test]
+fn large_document_find_reveals_code_matches_on_both_axes() {
+    let paragraph = format!("{}\n\n", "Padding word. ".repeat(10));
+    assert_find_reveals_code_match(&paragraph.repeat(1_000));
+}
+
+fn assert_find_reveals_code_match(prefix: &str) {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     write!(
         file,
-        "```text\n{}far_away_match\n```",
+        "{prefix}```text\n{}far_away_match\n```",
         "padding ".repeat(60)
     )
     .unwrap();
@@ -1051,10 +1061,7 @@ fn find_reveals_matches_beyond_a_code_blocks_horizontal_viewport() {
         &mut app,
         input(vec![egui::Event::Text("far_away_match".into())]),
     );
-    for _ in 0..30 {
-        run_frame(&context, &mut app, input(Vec::new()));
-    }
-    let output = run_frame(&context, &mut app, input(Vec::new()));
+    let output = settle_scroll(&context, &mut app);
     let highlight = egui::Color32::from_rgba_unmultiplied(255, 140, 0, 100);
     assert!(output.shapes.iter().any(|shape| {
         matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == highlight && shape.clip_rect.contains_rect(rect.rect))

@@ -135,7 +135,7 @@ impl CommonMarkViewerInternal {
         cache: &mut CommonMarkCache,
         options: &CommonMarkOptions,
         events: impl Iterator<Item = EventIteratorItem<'e>>,
-        first: bool,
+        previous_row_height: Option<f32>,
         last: bool,
     ) {
         ui.style_mut().wrap_mode = Some(if options.wrap {
@@ -144,8 +144,10 @@ impl CommonMarkViewerInternal {
             egui::TextWrapMode::Extend
         });
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.set_row_height(ui.text_style_height(&TextStyle::Body));
-        self.line.should_not_start_newline_forced = first;
+        ui.set_row_height(
+            previous_row_height.unwrap_or_else(|| ui.text_style_height(&TextStyle::Body)),
+        );
+        self.line.should_not_start_newline_forced = previous_row_height.is_none();
         let width = ui.available_width();
         let mut events = events.peekable();
         while let Some((_, (event, span))) = events.next() {

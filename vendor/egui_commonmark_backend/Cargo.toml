@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "fmv-egui-commonmark-backend"
-version = "0.25.0-fmv.3"
+version = "0.25.0-fmv.4"
 authors = ["Erlend Walstad"]
 build = false
 include = [
@@ -53,11 +53,11 @@ version = "0.3.1"
 optional = true
 
 [dependencies.egui]
-version = "0.36.0"
+version = "0.37.0"
 default-features = false
 
 [dependencies.egui_extras]
-version = "0.36.0"
+version = "0.37.0"
 default-features = false
 
 [dependencies.pulldown-cmark]

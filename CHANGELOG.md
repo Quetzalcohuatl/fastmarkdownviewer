@@ -4,6 +4,8 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ## [Unreleased]
 
+- Update egui, the SVG renderer, and the Mermaid parser dependency.
+
 ## [0.2.9] - 2026-11-04
 
 - Open multiple files as tabs in the running viewer from the desktop, command line, or file picker.

@@ -66,6 +66,7 @@ fn main() {
             &mut viewer,
             vec![
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -300.0),
                     modifiers: egui::Modifiers::NONE,

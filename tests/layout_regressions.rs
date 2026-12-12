@@ -188,6 +188,7 @@ fn wide_tables_scroll_without_widening_prose() {
             vec![
                 egui::Event::PointerMoved(pointer),
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(-50.0, 0.0),
                     modifiers: egui::Modifiers::NONE,

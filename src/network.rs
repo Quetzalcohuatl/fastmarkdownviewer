@@ -47,21 +47,21 @@ fn allowed(context: &egui::Context, uri: &str) -> bool {
     }
     context.data_mut(|data| {
         let policy =
-            data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::new("remote image policy"));
+            data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::unique("remote image policy"));
         policy.automatic || policy.approvals.contains(uri)
     })
 }
 #[must_use]
 pub fn automatic_images(context: &egui::Context) -> bool {
     context.data_mut(|data| {
-        data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::new("remote image policy"))
+        data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::unique("remote image policy"))
             .automatic
     })
 }
 pub fn set_automatic_images(context: &egui::Context, automatic: bool) {
     context.data_mut(|data| {
         let policy =
-            data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::new("remote image policy"));
+            data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::unique("remote image policy"));
         policy.automatic = automatic;
         policy.approvals.clear();
     });
@@ -79,7 +79,7 @@ pub fn image_placeholder(ui: &mut egui::Ui, uri: &str, alt: &str) -> bool {
             ui.weak(if alt.is_empty() { "Remote image" } else { alt });
             if ui.button("Load image").on_hover_text(uri).clicked() {
                 ui.ctx().data_mut(|data| {
-                    data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::new(
+                    data.get_temp_mut_or_default::<ImagePolicy>(egui::Id::unique(
                         "remote image policy",
                     ))
                     .approvals

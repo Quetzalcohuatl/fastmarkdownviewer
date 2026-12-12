@@ -136,15 +136,16 @@ pub fn menu(ui: &mut egui::Ui) {
             ui.weak("Installed fonts · remembered on exit");
             if let Some(choice) = choice {
                 let error = select(ui.ctx(), choice, code).err().unwrap_or_default();
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(egui::Id::new("font_choice_error"), error));
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(egui::Id::unique("font_choice_error"), error)
+                });
                 ui.close();
             }
         });
     }
     if let Some(error) = ui
         .ctx()
-        .data(|data| data.get_temp::<String>(egui::Id::new("font_choice_error")))
+        .data(|data| data.get_temp::<String>(egui::Id::unique("font_choice_error")))
         && !error.is_empty()
     {
         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -152,7 +153,7 @@ pub fn menu(ui: &mut egui::Ui) {
 }
 
 fn state_id() -> egui::Id {
-    egui::Id::new("document_font_fallbacks")
+    egui::Id::unique("document_font_fallbacks")
 }
 
 pub(crate) fn preferences(context: &egui::Context) -> [Option<String>; 2] {
@@ -404,7 +405,7 @@ mod tests {
                     assert!(
                         definitions.families[&family].iter().any(|name| {
                             let data = &definitions.font_data[name];
-                            ttf_parser::Face::parse(&data.font, data.index)
+                            ttf_parser::Face::parse(data.bytes(), data.index)
                                 .is_ok_and(|face| face.glyph_index(character).is_some())
                         }),
                         "lost fallback for {character}"

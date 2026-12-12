@@ -170,7 +170,7 @@ fn assert_label_glyphs(context: &egui::Context, text: &str) {
                     .iter()
                     .any(|name| {
                         let data = &definitions.font_data[name];
-                        ttf_parser::Face::parse(&data.font, data.index)
+                        ttf_parser::Face::parse(data.bytes(), data.index)
                             .is_ok_and(|face| face.glyph_index(character).is_some())
                     }),
                 "no tab-label glyph for {character}; loaded fonts: {:?}",
@@ -244,7 +244,8 @@ fn reopening_a_detached_document_raises_its_window() {
 
     for from_picker in [false, true] {
         let mut output = context.run_ui(input(Vec::new()), |ui| {
-            context.data_mut(|data| data.insert_temp(egui::Id::new("last_focused_window"), root));
+            context
+                .data_mut(|data| data.insert_temp(egui::Id::unique("last_focused_window"), root));
             if from_picker {
                 app.root.picked_files.push(path.clone());
             } else {
@@ -287,7 +288,7 @@ fn saved_session_restores_lazily_and_keeps_reading_position() {
         frame(&context, &mut app, input(Vec::new()));
         app.root.tabs[0].scroll_offset = 500.0;
         crate::network::set_automatic_images(&context, false);
-        context.data_mut(|data| data.insert_temp(egui::Id::new("word_wrap"), false));
+        context.data_mut(|data| data.insert_temp(egui::Id::unique("word_wrap"), false));
         crate::appearance::DocumentWidth::FitWindow.apply(&context);
     }
     let context = egui::Context::default();
@@ -380,7 +381,7 @@ fn quit_restores_all_windows_and_last_detached_close_preserves_its_tabs() {
     let path = directory.path().join("state.json");
     app.persistence = Some((path.clone(), context.clone()));
     drag(&context, &mut app, start, egui::pos2(900.0, 150.0));
-    context.data_mut(|data| data.insert_temp(egui::Id::new("quit_application"), true));
+    context.data_mut(|data| data.insert_temp(egui::Id::unique("quit_application"), true));
     app.handle_root_close(&context);
     drop(app);
     let mut app = ViewerApp::restore_from(InitialState::Empty, &context, path.clone());

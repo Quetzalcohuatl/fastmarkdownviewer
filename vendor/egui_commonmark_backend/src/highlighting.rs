@@ -19,7 +19,7 @@ const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
 /// Select a built-in syntax palette. Unknown names fall back to the light/dark default.
 pub fn set_syntax_theme(context: &egui::Context, name: &str) {
     context
-        .data_mut(|data| data.insert_temp(egui::Id::new("markdown_syntax_theme"), name.to_owned()));
+        .data_mut(|data| data.insert_temp(egui::Id::unique("markdown_syntax_theme"), name.to_owned()));
     context.request_repaint();
 }
 
@@ -93,7 +93,7 @@ impl HighlightCache {
         let dark = ui.visuals().dark_mode;
         let theme = ui
             .ctx()
-            .data(|data| data.get_temp::<String>(egui::Id::new("markdown_syntax_theme")))
+            .data(|data| data.get_temp::<String>(egui::Id::unique("markdown_syntax_theme")))
             .unwrap_or_default();
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         (dark, &theme, &font).hash(&mut hash);

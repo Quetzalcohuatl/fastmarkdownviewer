@@ -110,9 +110,10 @@ fn node_with_text(
                 return None;
             }
             let own_text = node.label().or_else(|| node.value()).unwrap_or_default();
-            let child_text = node
+            let related_text = node
                 .children()
                 .iter()
+                .chain(node.labelled_by())
                 .filter_map(|child_id| {
                     update
                         .nodes
@@ -121,7 +122,7 @@ fn node_with_text(
                         .and_then(|(_, child)| child.value().or_else(|| child.label()))
                 })
                 .collect::<String>();
-            (own_text.contains(expected) || child_text.contains(expected)).then_some(*id)
+            (own_text.contains(expected) || related_text.contains(expected)).then_some(*id)
         })
         .unwrap_or_else(|| {
             let summary = update
@@ -252,6 +253,7 @@ fn control_wheel_zooms_in_and_out() {
         &context,
         &mut app,
         input(vec![egui::Event::MouseWheel {
+            source: egui::MouseWheelSource::Unknown,
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, 120.0),
             modifiers,
@@ -267,6 +269,7 @@ fn control_wheel_zooms_in_and_out() {
         &context,
         &mut app,
         input(vec![egui::Event::MouseWheel {
+            source: egui::MouseWheelSource::Unknown,
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -120.0),
             modifiers,
@@ -369,6 +372,7 @@ fn mouse_wheel_scrolls_the_real_document_surface_without_panicking() {
             input(vec![
                 egui::Event::PointerMoved(egui::pos2(300.0, 120.0)),
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -180.0),
                     modifiers: egui::Modifiers::NONE,
@@ -850,7 +854,7 @@ fn has_actual_glyph(context: &egui::Context, font: &egui::FontId, character: cha
         let definitions = fonts.definitions();
         definitions.families[&font.family].iter().any(|name| {
             let data = &definitions.font_data[name];
-            ttf_parser::Face::parse(&data.font, data.index)
+            ttf_parser::Face::parse(data.bytes(), data.index)
                 .is_ok_and(|face| face.glyph_index(character).is_some())
         })
     })
@@ -866,7 +870,7 @@ fn find_reveals_matches_beyond_a_code_blocks_horizontal_viewport() {
     )
     .unwrap();
     let context = egui::Context::default();
-    context.data_mut(|data| data.insert_temp(egui::Id::new("word_wrap"), false));
+    context.data_mut(|data| data.insert_temp(egui::Id::unique("word_wrap"), false));
     let mut app = ViewerApp::new(InitialState::Path(file.path().to_owned()));
     run_frame(&context, &mut app, input(Vec::new()));
     run_frame(
@@ -1251,11 +1255,11 @@ fn settings_width_is_independent_of_word_wrap() {
     }
     assert_eq!(DocumentWidth::current(&context), DocumentWidth::FitWindow);
     assert!(context.data(|data| {
-        data.get_temp::<bool>(egui::Id::new("word_wrap"))
+        data.get_temp::<bool>(egui::Id::unique("word_wrap"))
             .unwrap_or(true)
     }));
     // Disabling wrapping must not silently change the chosen column width.
-    context.data_mut(|data| data.insert_temp(egui::Id::new("word_wrap"), false));
+    context.data_mut(|data| data.insert_temp(egui::Id::unique("word_wrap"), false));
     run_frame(&context, &mut app, input(vec![]));
     assert_eq!(DocumentWidth::current(&context), DocumentWidth::FitWindow);
 }
@@ -1290,6 +1294,7 @@ fn document_overflow_can_scroll_horizontally() {
             input(vec![
                 egui::Event::PointerMoved(egui::pos2(500.0, 150.0)),
                 egui::Event::MouseWheel {
+                    source: egui::MouseWheelSource::Unknown,
                     unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(-3.0, 0.0),
                     modifiers: egui::Modifiers::NONE,
@@ -1331,7 +1336,7 @@ fn settings_word_wrap_is_enabled_by_default_and_toggles() {
         egui::accesskit::Role::CheckBox,
         "Word wrap",
     );
-    let id = egui::Id::new("word_wrap");
+    let id = egui::Id::unique("word_wrap");
     assert!(context.data(|data| data.get_temp::<bool>(id).unwrap_or(true)));
     run_frame(
         &context,

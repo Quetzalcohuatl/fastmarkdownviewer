@@ -455,8 +455,9 @@ impl ViewerWindow {
                     .on_hover_text("Save all open windows and tabs, then exit.")
                     .clicked()
                 {
-                    ui.ctx()
-                        .data_mut(|data| data.insert_temp(egui::Id::new("quit_application"), true));
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(egui::Id::unique("quit_application"), true)
+                    });
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
             });
@@ -481,7 +482,7 @@ impl ViewerWindow {
                     .on_hover_text("Move this window");
                 handle.widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::WidgetType::Button,
+                        egui::Role::Button,
                         ui.is_enabled(),
                         "Move this window",
                     )
@@ -504,7 +505,7 @@ impl ViewerWindow {
     }
 
     fn settings_menu(&mut self, ui: &mut egui::Ui) {
-        let wrap_id = egui::Id::new("word_wrap");
+        let wrap_id = egui::Id::unique("word_wrap");
         let mut wrap = ui
             .ctx()
             .data(|data| data.get_temp::<bool>(wrap_id).unwrap_or(true));
@@ -782,7 +783,7 @@ impl ViewerWindow {
         let mut submit = false;
         let mut cancel = false;
         crate::fonts::ensure_for_text(context, &dialog.name);
-        egui::Modal::new(egui::Id::new("rename file")).show(context, |ui| {
+        egui::Modal::new(egui::Id::unique("rename file")).show(context, |ui| {
             ui.heading("Rename file");
             ui.label("Filename only. The file stays in its current folder.");
             let response = ui.text_edit_singleline(&mut dialog.name);
@@ -1051,7 +1052,7 @@ impl ViewerWindow {
                     })
             })
             .inner;
-        tab.scroll_offset = output.state.offset.y;
+        tab.scroll_offset = output.state.clamped_offset().y;
         tab.max_scroll_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
         // Native startup can run a sizing pass before the viewport has its final
         // dimensions. Reapply the saved position once after that initial layout.
@@ -1098,7 +1099,7 @@ impl ViewerWindow {
         let context = ui.ctx().clone();
         if ui.input(|input| input.focused) {
             let id = context.viewport_id();
-            context.data_mut(|data| data.insert_temp(egui::Id::new("last_focused_window"), id));
+            context.data_mut(|data| data.insert_temp(egui::Id::unique("last_focused_window"), id));
         }
         self.load_active();
         Self::apply_zoom_input(&context);
@@ -1303,7 +1304,7 @@ impl DocumentTab {
         let max_image_width = ui.available_width().max(1.0) as usize;
         CommonMarkViewer::new()
             .wrap(ui.ctx().data(|data| {
-                data.get_temp::<bool>(egui::Id::new("word_wrap"))
+                data.get_temp::<bool>(egui::Id::unique("word_wrap"))
                     .unwrap_or(true)
             }))
             .default_implicit_uri_scheme(document.base_uri.clone())

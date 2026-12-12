@@ -12,13 +12,13 @@ impl DocumentWidth {
     #[must_use]
     pub fn current(context: &egui::Context) -> Self {
         context.data(|data| {
-            data.get_temp(egui::Id::new("document_width"))
+            data.get_temp(egui::Id::unique("document_width"))
                 .unwrap_or_default()
         })
     }
 
     pub fn apply(self, context: &egui::Context) {
-        context.data_mut(|data| data.insert_temp(egui::Id::new("document_width"), self));
+        context.data_mut(|data| data.insert_temp(egui::Id::unique("document_width"), self));
         repaint_all(context);
     }
 
@@ -57,7 +57,7 @@ pub(crate) const MAX_TEXT_SIZE: u16 = 200;
 #[must_use]
 pub fn text_size_percent(context: &egui::Context) -> u16 {
     context.data(|data| {
-        data.get_temp(egui::Id::new("document_text_size"))
+        data.get_temp(egui::Id::unique("document_text_size"))
             .unwrap_or(100)
     })
 }
@@ -65,7 +65,7 @@ pub fn text_size_percent(context: &egui::Context) -> u16 {
 pub fn set_text_size_percent(context: &egui::Context, percent: u16) {
     context.data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("document_text_size"),
+            egui::Id::unique("document_text_size"),
             percent.clamp(MIN_TEXT_SIZE, MAX_TEXT_SIZE),
         )
     });

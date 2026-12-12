@@ -92,7 +92,7 @@ impl ViewerApp {
         crate::appearance::set_text_size_percent(context, state.text_size_percent);
         crate::fonts::restore(context, &state.fonts);
         crate::network::set_automatic_images(context, state.automatic_images);
-        context.data_mut(|data| data.insert_temp(egui::Id::new("word_wrap"), state.word_wrap));
+        context.data_mut(|data| data.insert_temp(egui::Id::unique("word_wrap"), state.word_wrap));
         state.document_width.apply(context);
         if restore_session {
             let mut windows = state.windows.into_iter();
@@ -156,8 +156,9 @@ impl ViewerApp {
             match event {
                 fmv_macos_events::Event::Open(paths) => self.open_external_files(&paths, context),
                 fmv_macos_events::Event::Quit => {
-                    context
-                        .data_mut(|data| data.insert_temp(egui::Id::new("quit_application"), true));
+                    context.data_mut(|data| {
+                        data.insert_temp(egui::Id::unique("quit_application"), true)
+                    });
                 }
                 // The viewer declares no URL schemes; `Event` is non-exhaustive.
                 _ => {}
@@ -192,8 +193,9 @@ impl ViewerApp {
 
     fn open_external_files(&mut self, paths: &[PathBuf], context: &egui::Context) {
         let root = egui::ViewportId::ROOT;
-        let last_focused = context
-            .data(|data| data.get_temp::<egui::ViewportId>(egui::Id::new("last_focused_window")));
+        let last_focused = context.data(|data| {
+            data.get_temp::<egui::ViewportId>(egui::Id::unique("last_focused_window"))
+        });
         let fallback = if self.root_closed {
             self.detached.keys().next().copied().unwrap_or(root)
         } else {
@@ -476,7 +478,7 @@ impl ViewerApp {
 
     fn handle_root_close(&mut self, context: &egui::Context) {
         if context
-            .data_mut(|data| data.remove_temp::<bool>(egui::Id::new("quit_application")))
+            .data_mut(|data| data.remove_temp::<bool>(egui::Id::unique("quit_application")))
             .unwrap_or(false)
         {
             self.exit_session = Some(self.session());
@@ -574,7 +576,7 @@ impl Drop for ViewerApp {
             text_size_percent: crate::appearance::text_size_percent(context),
             automatic_images: crate::network::automatic_images(context),
             word_wrap: context.data(|data| {
-                data.get_temp::<bool>(egui::Id::new("word_wrap"))
+                data.get_temp::<bool>(egui::Id::unique("word_wrap"))
                     .unwrap_or(true)
             }),
             windows: self.exit_session.take().unwrap_or_else(|| self.session()),

@@ -439,7 +439,7 @@ impl CommonMarkViewerInternal {
         }
         self.is_table = false;
         self.line.try_insert_start(ui);
-        let id = ui.id().with("_table").with(self.curr_table);
+        let id = ui.scope_id().with("_table").with(self.curr_table);
         self.curr_table += 1;
         let Table { header, rows } = parse_table(events);
         let columns = header.len();

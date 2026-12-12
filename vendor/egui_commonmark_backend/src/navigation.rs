@@ -194,7 +194,7 @@ pub fn label(
     }
     let (position, galley, response) = label.layout_in_ui(ui);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text())
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text())
     });
     navigation.record(position, galley.clone(), ui.clip_rect());
     if ui.is_rect_visible(response.rect) {

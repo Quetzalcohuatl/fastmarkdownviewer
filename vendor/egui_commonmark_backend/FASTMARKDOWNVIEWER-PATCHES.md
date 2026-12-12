@@ -19,3 +19,5 @@ The upstream optional `better_syntax_highlighting` API is retained but is not en
 
 - Render Mermaid callbacks and their retained code source in a vertical layout; other fences use the original source renderer.
 - Color printed ISO dates in Python console tables as single tokens while keeping the source text intact.
+
+- Version 0.25.0-fmv.4 uses egui 0.37.

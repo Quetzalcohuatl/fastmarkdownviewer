@@ -16,3 +16,5 @@ Use the stable `show` path; upstream `show_scrollable` can split nested list par
 - Version 0.25.0-fmv.2 pins the matching backend with deferred large-code
   highlighting and cancellation; the wrapper's rendering API is unchanged.
 - Version 0.25.0-fmv.3 pins the backend with consistent dates in Python console output.
+
+- Version 0.25.0-fmv.4 uses egui 0.37.

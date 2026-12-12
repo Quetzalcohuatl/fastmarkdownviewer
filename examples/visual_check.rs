@@ -23,31 +23,6 @@ struct Capture {
 
 impl eframe::App for Capture {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let screenshot = ui.input(|input| {
-            input.events.iter().find_map(|event| {
-                if let egui::Event::Screenshot { image, .. } = event {
-                    Some(image.clone())
-                } else {
-                    None
-                }
-            })
-        });
-        if let Some(screenshot) = screenshot {
-            let bytes: Vec<_> = screenshot
-                .pixels
-                .iter()
-                .flat_map(egui::Color32::to_array)
-                .collect();
-            image::save_buffer(
-                &self.output,
-                &bytes,
-                u32::try_from(screenshot.width()).unwrap(),
-                u32::try_from(screenshot.height()).unwrap(),
-                image::ColorType::Rgba8,
-            )
-            .unwrap();
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-        }
         if self.start.elapsed() > Duration::from_millis(300) && self.query.is_some() {
             if self.find_opened {
                 ui.input_mut(|input| {
@@ -70,8 +45,26 @@ impl eframe::App for Capture {
         }
         self.viewer.show(ui);
         if !self.requested && self.start.elapsed() > self.delay {
+            let output = self.output.clone();
+            let context = ui.ctx().clone();
+            let callback = egui::ScreenshotCallback::new(move |screenshot| {
+                let bytes: Vec<_> = screenshot
+                    .pixels
+                    .iter()
+                    .flat_map(egui::Color32::to_array)
+                    .collect();
+                image::save_buffer(
+                    &output,
+                    &bytes,
+                    u32::try_from(screenshot.width()).unwrap(),
+                    u32::try_from(screenshot.height()).unwrap(),
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            });
             ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+                .send_viewport_cmd(egui::ViewportCommand::Screenshot(callback));
             self.requested = true;
         }
         assert!(
@@ -131,7 +124,7 @@ fn main() -> eframe::Result {
             if no_wrap {
                 creation
                     .egui_ctx
-                    .data_mut(|data| data.insert_temp(egui::Id::new("word_wrap"), false));
+                    .data_mut(|data| data.insert_temp(egui::Id::unique("word_wrap"), false));
             }
             Ok(Box::new(Capture {
                 viewer: ViewerApp::new(if document.as_os_str() == "-" {

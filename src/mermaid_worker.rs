@@ -7,7 +7,7 @@ fn prepare(input: &Path, appearance: &Appearance) -> Result<resvg::usvg::Tree, S
     let mut options = resvg::usvg::Options::default();
     // Bundled egui fonts keep labels readable even on systems with no installed fonts.
     for font in eframe::egui::FontDefinitions::default().font_data.values() {
-        options.fontdb_mut().load_font_data(font.font.to_vec());
+        options.fontdb_mut().load_font_data(font.bytes().to_vec());
     }
     for name in [
         "segoeui.ttf",

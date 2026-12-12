@@ -107,7 +107,7 @@ impl DocumentLayout {
             if measure_all || index_text || contains_target || on_screen {
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
-                        .id(ui.id().with(("markdown-chunk", index)))
+                        .scope_id(ui.scope_id().with(("markdown-chunk", index)))
                         .max_rect(Rect::from_min_size(
                             position,
                             egui::vec2(width, previous_row_height.unwrap_or_default()),

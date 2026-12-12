@@ -44,9 +44,7 @@ fn a_file_url_direct_object_is_decoded_as_the_one_item() {
     std::fs::remove_dir_all(&directory).expect("clean up");
 }
 
-/// A partial multi-file open through the handler's own walk and decode: the file
-/// that exists and the one that does not are both delivered, in order (never drop;
-/// the app's open error reports the missing one).
+/// Foundation file URL descriptors are passed through in list order.
 #[test]
 fn a_list_delivers_each_item_in_order_existing_or_not() {
     let directory = std::env::temp_dir().join(format!("fmv-list-{}", std::process::id()));
@@ -138,4 +136,24 @@ fn an_nfc_bookmark_that_file_url_value_cannot_resolve_is_delivered() {
         );
     }
     std::fs::remove_dir_all(&directory).expect("clean up");
+}
+
+#[test]
+fn get_url_keeps_the_complete_string_within_the_byte_limit() {
+    let decode = |url: &str| {
+        crate::event_url(&NSAppleEventDescriptor::descriptorWithString(
+            &NSString::from_str(url),
+        ))
+    };
+    let url = "figcraft://join?name=Á";
+    assert_eq!(decode(url).as_deref(), Some(url));
+    assert_eq!(decode(""), None);
+
+    let at_limit = "Á".repeat(crate::MAX_URL_BYTES / 2);
+    assert_eq!(decode(&at_limit).as_deref(), Some(at_limit.as_str()));
+    assert_eq!(decode(&(at_limit + "a")), None);
+    assert_eq!(
+        crate::event_url(&NSAppleEventDescriptor::nullDescriptor()),
+        None
+    );
 }

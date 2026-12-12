@@ -80,13 +80,11 @@ define_class!(
         #[unsafe(method(openDocuments:withReplyEvent:))]
         fn open(&self, event: &NSAppleEventDescriptor, _reply: &NSAppleEventDescriptor) {
             // SAFETY: keyDirectObject ('----') is an AEKeyword/u32; Cocoa returns a nullable descriptor.
-            let list: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+            let direct: Option<Retained<NSAppleEventDescriptor>> = unsafe {
                 msg_send![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")]
             };
-            let Some(list) = list else { return; };
-            // `fileURLValue()` returns nil for a bookmark whose path it cannot resolve (an
-            // NFC-precomposed name on macOS 13); a `?` on it dropped the item without a word.
-            let paths = odoc_paths(&list);
+            let Some(direct) = direct else { return; };
+            let paths = odoc_paths(&direct);
             if !paths.is_empty() { self.ivars().push(Event::Open(paths)); }
         }
 
@@ -97,9 +95,9 @@ define_class!(
             let direct: Option<Retained<NSAppleEventDescriptor>> = unsafe {
                 msg_send![event, paramDescriptorForKeyword: u32::from_be_bytes(*b"----")]
             };
-            let Some(url) = direct.and_then(|direct| direct.stringValue()) else { return; };
-            let url = url.to_string();
-            if !url.is_empty() && url.len() <= MAX_URL_BYTES { self.ivars().push(Event::Url(url)); }
+            if let Some(url) = direct.as_deref().and_then(event_url) {
+                self.ivars().push(Event::Url(url));
+            }
         }
 
         #[unsafe(method(quitApplication:withReplyEvent:))]
@@ -113,32 +111,45 @@ define_class!(
     }
 );
 
-/// The paths one `odoc` event delivers, from its direct object. On macOS 13 the items
-/// arrive as `'bmrk'` binary bookmarks whose embedded full-path string is NFD-normalized
-/// while the on-disk names may be NFC; `fileURLValue()` then returns nil, and the `?` on
-/// it dropped the item, so the open showed nothing. Each item's raw bytes are decoded
-/// instead (byte-exact components, gated on the result naming an existing file), with the
-/// NSURL chain kept as the fallback. An item that nothing verifies but whose bytes decode
-/// to a path is still delivered, unverified, so the viewer's own load error reports it.
-/// A direct object that is not a list (AppleScript `open POSIX file "…"` without
-/// braces) is decoded as the one item; a walk over list items alone queued nothing
-/// for it.
-fn odoc_paths(direct: &Retained<NSAppleEventDescriptor>) -> Vec<PathBuf> {
-    use crate::odoc_path;
+fn odoc_paths(direct: &NSAppleEventDescriptor) -> Vec<PathBuf> {
+    let count = direct.numberOfItems();
+    if count == 0 {
+        return document_path(direct).into_iter().collect();
+    }
 
-    let item_at = |index| direct.descriptorAtIndex(index);
-    odoc_path::event_paths(direct.clone(), direct.numberOfItems(), item_at, |item| {
-        // SAFETY: `descriptorType` takes no argument and returns a DescType
-        // (a FourCharCode, whose ABI is u32).
-        let descriptor_type: u32 = unsafe { msg_send![item, descriptorType] };
-        odoc_path::item_path(descriptor_type, &item.data().to_vec(), || {
-            let url = item.fileURLValue()?;
-            if !url.isFileURL() {
-                return None;
-            }
-            url.path().map(|path| path.to_string())
+    (1..=count)
+        .filter_map(|index| {
+            direct
+                .descriptorAtIndex(index)
+                .as_deref()
+                .and_then(document_path)
         })
-    })
+        .collect()
+}
+
+fn document_path(item: &NSAppleEventDescriptor) -> Option<PathBuf> {
+    if let Some(url) = item.fileURLValue()
+        && url.isFileURL()
+        && let Some(path) = url.path()
+    {
+        return Some(PathBuf::from(path.to_string()));
+    }
+
+    // SAFETY: descriptorType returns a DescType, a four-character code with a u32 ABI.
+    let descriptor_type: u32 = unsafe { msg_send![item, descriptorType] };
+    if descriptor_type != u32::from_be_bytes(*b"bmrk") {
+        return None;
+    }
+    let data = item.data();
+    if data.length() > odoc_path::MAX_BOOKMARK_BYTES {
+        return None;
+    }
+    odoc_path::bookmark_chain(&data.to_vec())
+}
+
+fn event_url(direct: &NSAppleEventDescriptor) -> Option<String> {
+    let url = direct.stringValue()?.to_string();
+    (!url.is_empty() && url.len() <= MAX_URL_BYTES).then_some(url)
 }
 
 /// Add responder-chain shortcuts required by native text fields in file dialogs.

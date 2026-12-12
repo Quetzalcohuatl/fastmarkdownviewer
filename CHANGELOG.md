@@ -11,12 +11,9 @@ All notable changes are documented here. This project follows Semantic Versionin
 - Drag tabs between windows in the same session, keeping their reading position and Find state.
 - Make the menu bar easier to distinguish in light and dark themes, with a grip icon for moving the window.
 - Keep ISO dates consistently colored in Python console output, including zero-padded months and days.
-- `fmv-macos-events`: open-documents (`odoc`) items are decoded from their raw
-  descriptor bytes before `fileURLValue()` is tried. On macOS 13 a bookmark whose path
-  holds an NFC-precomposed name does not resolve there, and the item was dropped without
-  an error: the app opened nothing. An item that nothing verifies is now delivered as an
-  unverified path, so the viewer's own load error reports it, and a direct object that
-  is not a list is decoded as the one item.
+- `fmv-macos-events`: recover accented filenames when macOS cannot resolve an
+  open-documents bookmark, and accept single-file as well as list descriptors.
+- Update `serde_json` and `url` for four RustSec advisories.
 - Update the Markdown parser, TLS libraries, and certificate roots to address
   seven RustSec advisories, and replace the yanked Windows clipboard dependency.
 - Update the Markdown parser to 0.13.6 for [RUSTSEC-2026-0433](https://rustsec.org/advisories/RUSTSEC-2026-0433.html).

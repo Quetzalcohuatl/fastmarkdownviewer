@@ -6,14 +6,10 @@ before the event loop and again at will-finish-launching so Finder's cold launch
 event reaches the queue. Later events wake the root egui viewport; the viewer
 uses its existing loading, deduplication, and normal-exit paths.
 
-Open-documents items are decoded from their raw descriptor bytes before
-`fileURLValue()` is tried. On macOS 13 a Finder open delivers a binary bookmark
-whose full path is stored NFD-normalized; when an on-disk name is NFC-precomposed the
-bookmark does not resolve and the item was dropped without an error. The bookmark's
-per-component records keep the exact on-disk bytes and are delivered when they name an
-existing file. An item that nothing verifies is still delivered as an unverified path,
-so the viewer's own load error reports it instead of the open doing nothing. A direct
-object that is not a list is decoded as the one item.
+Open-documents events use Foundation URL resolution. When a bookmark cannot
+resolve, the adapter can recover an existing file path from its exact name
+components. This covers accented names observed on macOS 13. A single file
+descriptor and a list of files are both accepted.
 
 The adapter also adds standard responder-chain Edit shortcuts for native file
 dialog text fields. An Apple-event quit aborts an active modal panel before

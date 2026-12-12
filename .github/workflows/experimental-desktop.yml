@@ -75,6 +75,11 @@ jobs:
           cargo clippy --locked --all-targets --no-deps -- -D warnings
           cargo test --locked --all-targets
           cargo test --locked -p fmv-egui-commonmark-backend --lib
+      - name: Verify the macOS Apple event adapter
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy --locked -p fmv-macos-events --all-targets --no-deps -- -D warnings
+          cargo test --locked -p fmv-macos-events -- --nocapture
       - name: Build optimized executable and capture tool
         run: cargo build --locked --release --bin FastMarkdownViewer --example visual_check
       - name: Cache compiled artifacts before native acceptance

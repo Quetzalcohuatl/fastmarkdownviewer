@@ -122,7 +122,7 @@ The workspace contains these independently versioned packages, in dependency ord
 | --- | --- | --- |
 | `fmv-egui-commonmark-backend` | `0.25.0-fmv.3` | Patched layout, selection, and highlighting backend |
 | `fmv-egui-commonmark` | `0.25.0-fmv.3` | Runtime Markdown viewer using the patched backend |
-| `fmv-macos-events` | `0.1.0` | Native Mac event adapter |
+| `fmv-macos-events` | `0.2.0` | Native Mac event adapter |
 | `fmv-rusty-mermaid-diagrams` | `0.2.0-fmv.1` | Patched, bounded diagram renderer |
 | `fast-markdown-viewer` | `0.2.9` | Desktop executable |
 

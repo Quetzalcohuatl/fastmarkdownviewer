@@ -66,11 +66,8 @@ Native platform builds displaying the same Markdown and offline Mermaid diagram.
 
 ## Performance: measured against other viewers
 
-**Current release check:** [v0.2.8 versus v0.2.7](experiments/releases/0.2.8/README.md)
-includes fresh Windows opening proxies, memory/CPU, scrolling, large-code, and
-Mermaid measurements. Ordinary-document memory remains similar. Dense 2 MiB
-rich documents still have costly full-document layout. The competitor table
-below retains its original September 14 versions and measurements.
+**Current release check.** [v0.2.9 versus the graphics upgrade](experiments/releases/0.2.9/README.md)
+covers native opening, memory, restored tabs, and scrolling. Dense 2 MiB rich documents still have costly full-document layout. The competitor table below retains its original September 14 versions and measurements.
 
 In this Windows 11 test, **FMV used 70% less resident process memory than
 Markpad, 69% less than Moji, 71% less than Obsidian, and 93% less than

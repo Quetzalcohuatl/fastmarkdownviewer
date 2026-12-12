@@ -47,6 +47,7 @@
 use egui::{self, Id};
 
 mod parsers;
+pub use parsers::viewport::DocumentLayout;
 
 pub use egui_commonmark_backend::RenderHtmlFn;
 pub use egui_commonmark_backend::RenderMathFn;
@@ -212,6 +213,25 @@ impl<'f> CommonMarkViewer<'f> {
     pub fn enable_scroll_to_heading(mut self, enable: bool) -> Self {
         self.options.enable_scroll_to_heading = enable;
         self
+    }
+
+    /// Render measured chunks in or near the current clip rectangle.
+    ///
+    /// Returns the change in height above the viewport, which a scroll area can
+    /// use to retain the reader's position after resources or fonts reflow.
+    pub fn show_viewport(
+        self,
+        ui: &mut egui::Ui,
+        cache: &mut CommonMarkCache,
+        text: &str,
+        layout: &mut DocumentLayout,
+    ) -> f32 {
+        egui_commonmark_backend::prepare_show(cache, ui.ctx());
+        let parser_options = parsers::pulldown::parser_options_extras(
+            self.options.math_fn.is_some(),
+            self.options.enable_scroll_to_heading,
+        );
+        layout.show(ui, cache, &self.options, parser_options, text)
     }
 
     /// Shows rendered markdown

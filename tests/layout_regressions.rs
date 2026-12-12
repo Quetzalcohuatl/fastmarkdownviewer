@@ -329,3 +329,41 @@ fn code_background_contains_every_line() {
         "code background does not contain all lines"
     );
 }
+
+#[test]
+fn chunk_boundaries_preserve_nested_blocks_and_reference_links() {
+    let source = format!(
+        "[reference][target]\n\n1. Outer\n   - {}\n   - End of nested list\n\n# After list\n\n{}\n\n# After paragraphs\n\n[target]: https://example.com/reference\n",
+        "nested text ".repeat(750),
+        "More **styled** text.\n\n".repeat(400),
+    );
+    let context = egui::Context::default();
+    let mut layout = egui_commonmark::DocumentLayout::default();
+    let mut continuous = CommonMarkCache::default();
+    let mut chunked = CommonMarkCache::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        CommonMarkViewer::new().show(ui, &mut continuous, &source);
+    });
+    output.textures_delta.clear();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        CommonMarkViewer::new().show_viewport(ui, &mut chunked, &source, &mut layout);
+    });
+    output.textures_delta.clear();
+    assert_eq!(layout.search_view().unwrap().0, continuous.navigation.text);
+    assert_eq!(chunked.navigation.headings.len(), 2);
+    for (continuous, chunked) in continuous
+        .navigation
+        .headings
+        .iter()
+        .zip(&chunked.navigation.headings)
+    {
+        assert_eq!(continuous.text, chunked.text);
+        assert!(
+            (continuous.position.y - chunked.position.y).abs() <= 1.0,
+            "heading {:?}: continuous {}, chunked {}",
+            continuous.text,
+            continuous.position.y,
+            chunked.position.y,
+        );
+    }
+}

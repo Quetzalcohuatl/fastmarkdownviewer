@@ -21,3 +21,4 @@ The upstream optional `better_syntax_highlighting` API is retained but is not en
 - Color printed ISO dates in Python console tables as single tokens while keeping the source text intact.
 
 - Version 0.25.0-fmv.4 uses egui 0.37.
+- Support global Find byte offsets when recording text geometry for a subset of document chunks.

@@ -114,7 +114,7 @@ impl CommonMarkViewerInternal {
     }
 }
 
-fn parser_options_extras(
+pub(crate) fn parser_options_extras(
     is_math_enabled: bool,
     is_scroll_to_heading_enabled: bool,
 ) -> pulldown_cmark::Options {
@@ -129,6 +129,37 @@ fn parser_options_extras(
 }
 
 impl CommonMarkViewerInternal {
+    pub(crate) fn show_chunk<'e>(
+        &mut self,
+        ui: &mut Ui,
+        cache: &mut CommonMarkCache,
+        options: &CommonMarkOptions,
+        events: impl Iterator<Item = EventIteratorItem<'e>>,
+        first: bool,
+        last: bool,
+    ) {
+        ui.style_mut().wrap_mode = Some(if options.wrap {
+            egui::TextWrapMode::Wrap
+        } else {
+            egui::TextWrapMode::Extend
+        });
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.set_row_height(ui.text_style_height(&TextStyle::Body));
+        self.line.should_not_start_newline_forced = first;
+        let width = ui.available_width();
+        let mut events = events.peekable();
+        while let Some((_, (event, span))) = events.next() {
+            if last && events.peek().is_none() {
+                self.line.should_end_newline_forced = false;
+            }
+            self.process_event(ui, &mut events, event, span, cache, options, width);
+            self.line.should_not_start_newline_forced = false;
+        }
+        if let Some(target) = self.deferred_scroll_to_heading.take() {
+            *cache.scroll_to_id_target_mut() = Some(target);
+        }
+    }
+
     /// Be aware that this acquires egui::Context internally.
     /// If split Id is provided then split points will be populated
     pub(crate) fn show(

@@ -1,6 +1,6 @@
 # FastMarkdownViewer in 20 seconds
 
-[Watch the demo](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo) · [Download MP4](https://quetzalcohuatl.github.io/fastmarkdownviewer/demo/fastmarkdownviewer-20s.mp4)
+[Watch the original reading demo](https://quetzalcohuatl.github.io/fastmarkdownviewer/demo/fastmarkdownviewer-20s.mp4) · [Download MP4](https://quetzalcohuatl.github.io/fastmarkdownviewer/demo/fastmarkdownviewer-20s.mp4)
 
 Open a file. Find what matters. Read the details.
 
@@ -53,3 +53,13 @@ python scripts/build-demo.py --ffmpeg C:/path/to/ffmpeg.exe
 Use the v0.2.2 application source when reproducing the published captures.
 The compositor recreates the MP4, poster, and timing file; if captures or fixtures
 change, refresh their hashes and source metadata in `provenance.json` too.
+
+## Tab demo for v0.2.9
+
+[Watch with captions](https://quetzalcohuatl.github.io/fastmarkdownviewer/#demo) · [Download the recording](tabs.mp4)
+
+The silent clip shows a packaged v0.2.9 Ubuntu build running on X11 with Openbox.
+It records an existing viewer receiving two files, a tab being dragged into a
+second window, and the tab being moved back. The capture was cropped to the
+viewer area and trimmed to 10.5 seconds. The English caption track is in
+[tabs.vtt](tabs.vtt).

@@ -40,3 +40,28 @@ python experiments/releases/measure-layout.py --baseline $BaseLayout --candidate
 
 - v0.2.9 `018ffbab677373fbfdfe1847bb928853834b489d18a730bf6a9ee582b7416db7`
 - PR #23 `b5d1394d9419594c9101a05642086537cd967a7c2b6850bfef63ec6aa6cca30a`
+
+## Parse-cache experiment
+
+We also tested caching a complete, owned Markdown event stream for files of at
+least 128 KiB. The parser options and the layout, heading, selection, and Find
+paths stayed the same. The prototype avoided reparsing on each frame but rebuilt
+the widget layout. The baseline for this experiment was the same v0.2.9 build.
+
+| Dense 2 MiB fixture | Baseline | Parse cache |
+|:--|--:|--:|
+| Median CPU layout per scroll frame | 243.05 ms | 233.53 ms |
+| Median per-run scroll-frame p95 | 253.48 ms | 242.56 ms |
+| One-tab working set | 250.75 MiB | 283.20 MiB |
+| Five-tab working set | 261.42 MiB | 325.49 MiB |
+
+Layout uses five fresh processes per build. Working-set samples use a separate
+three-run batch taken at the reading benchmark's tab lifecycle checkpoints.
+The parse cache adds too much resident memory for the small improvement, so it
+was discarded. The next design needs to avoid laying out every offscreen block
+while preserving navigation and selection across the complete document.
+[Layout samples](windows-parse-cache-layout.csv) · [Memory samples](windows-parse-cache-memory.csv)
+
+[Dependabot #24](https://github.com/Quetzalcohuatl/fastmarkdownviewer/pull/24)
+proposes the next graphics versions. Its Windows and native checks failed on
+API compatibility, including the changed SVG font and image interfaces.

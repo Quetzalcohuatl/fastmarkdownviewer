@@ -124,3 +124,20 @@ The workspace contains these independently versioned packages, in dependency ord
 | `fmv-egui-commonmark` | `0.25.0-fmv.4` | Runtime Markdown viewer using the patched backend |
 | `fmv-macos-events` | `0.2.0` | Native Mac event adapter |
 | `fmv-rusty-mermaid-diagrams` | `0.2.0-fmv.2` | Patched, bounded diagram renderer |
+| `fast-markdown-viewer` | `0.2.9` | Desktop executable |
+
+The fork names distinguish these packages from upstream releases; original licenses and patch records are included. Cargo's published manifests use versioned registry dependencies, with no reliance on `[patch.crates-io]`. The upstream compile-time Markdown macros are outside the runtime viewer fork's scope.
+
+The published Cargo 0.2.4 workspace is recorded by [source tag `cargo-v0.2.4`](https://github.com/Quetzalcohuatl/fastmarkdownviewer/tree/cargo-v0.2.4) (commit `d60be0bd516439f1774fce99240cdadce1e4ac3b`). This tag identifies the Cargo sources separately from the packaged desktop release tags.
+
+```sh
+cargo package --workspace --locked
+python scripts/test-cargo-registry.py
+cargo publish --workspace --locked --dry-run
+# After authenticated dry-run succeeds and the source revision is reviewed:
+cargo publish --workspace --locked
+```
+
+Use Python 3.11 or newer (`python3` on systems where appropriate). The registry test starts a temporary loopback sparse mirror, serves the newly packaged FMV archives, and proxies/caches public dependencies. It installs from outside the checkout, checks the installed version, and renders a Mermaid diagram with the installed binary. It changes no global Cargo settings. Native CI verifies packaging and this installation path on Windows, Linux, and macOS. `--release` additionally tests an optimized Cargo install. A successful Windows package check does not verify macOS event delivery; the separate native desktop checks cover it.
+
+Cargo package/publish workspace support is why the maintainer commands require Cargo 1.95 or later. See Cargo's [packaging](https://doc.rust-lang.org/cargo/commands/cargo-package.html), [registry](https://doc.rust-lang.org/cargo/reference/registries.html), and [source replacement](https://doc.rust-lang.org/cargo/reference/source-replacement.html) documentation.

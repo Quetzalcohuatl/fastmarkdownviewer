@@ -129,7 +129,7 @@ pub(crate) fn parser_options_extras(
 }
 
 impl CommonMarkViewerInternal {
-    pub(crate) fn show_chunk<'e>(
+    pub(super) fn show_chunk<'e>(
         &mut self,
         ui: &mut Ui,
         cache: &mut CommonMarkCache,

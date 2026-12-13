@@ -59,6 +59,7 @@ impl Search {
         ui: &mut egui::Ui,
         navigation: &mut Navigation,
         view: Option<(&str, &Range<usize>)>,
+        jump_animation: egui::style::ScrollAnimation,
     ) {
         if !self.open {
             return;
@@ -95,7 +96,7 @@ impl Search {
                 let mut target = *rect;
                 target.min.x = target.min.x.clamp(clip.left(), clip.right());
                 target.max.x = target.max.x.clamp(clip.left(), clip.right());
-                ui.scroll_to_rect(target, Some(egui::Align::Center));
+                ui.scroll_to_rect_animation(target, Some(egui::Align::Center), jump_animation);
             }
             let color = if index == self.selected {
                 egui::Color32::from_rgba_unmultiplied(255, 140, 0, 100)

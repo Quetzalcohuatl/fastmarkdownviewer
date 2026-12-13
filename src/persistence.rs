@@ -50,6 +50,35 @@ pub(crate) struct Window {
 pub(crate) struct Tab {
     pub path: PathBuf,
     pub scroll: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<ReadingPosition>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct ReadingPosition {
+    pub source_len: usize,
+    pub block_byte: usize,
+    pub offset: f32,
+}
+
+impl From<egui_commonmark::ReadingPosition> for ReadingPosition {
+    fn from(position: egui_commonmark::ReadingPosition) -> Self {
+        Self {
+            source_len: position.source_len,
+            block_byte: position.block_byte,
+            offset: position.offset,
+        }
+    }
+}
+
+impl From<ReadingPosition> for egui_commonmark::ReadingPosition {
+    fn from(position: ReadingPosition) -> Self {
+        Self {
+            source_len: position.source_len,
+            block_byte: position.block_byte,
+            offset: position.offset,
+        }
+    }
 }
 
 pub(crate) fn path() -> Option<PathBuf> {

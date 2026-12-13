@@ -19,3 +19,4 @@ Upstream `show_scrollable` can split nested list parser state. The viewer uses `
 
 - Version 0.25.0-fmv.4 uses egui 0.37.
 - Version 0.25.0-fmv.5 adds viewport rendering across complete top-level Markdown blocks and retains full-document headings and Find.
+- Version 0.25.0-fmv.6 reflows large documents near the viewport after a width change and caches parser events for nearby chunks.

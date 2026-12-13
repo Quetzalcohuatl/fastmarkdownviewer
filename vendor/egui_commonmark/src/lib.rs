@@ -47,7 +47,7 @@
 use egui::{self, Id};
 
 mod parsers;
-pub use parsers::viewport::DocumentLayout;
+pub use parsers::viewport::{DocumentLayout, ReadingPosition};
 
 pub use egui_commonmark_backend::RenderHtmlFn;
 pub use egui_commonmark_backend::RenderMathFn;
@@ -217,8 +217,8 @@ impl<'f> CommonMarkViewer<'f> {
 
     /// Render measured chunks in or near the current clip rectangle.
     ///
-    /// Returns the change in height above the viewport, which a scroll area can
-    /// use to retain the reader's position after resources or fonts reflow.
+    /// Returns the scroll correction needed to retain the reader's position
+    /// after the visible blocks reflow.
     pub fn show_viewport(
         self,
         ui: &mut egui::Ui,

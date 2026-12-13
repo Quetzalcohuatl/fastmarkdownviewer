@@ -53,10 +53,12 @@ fn check_tab_title(title: &str) {
             crate::persistence::Tab {
                 path: first.clone(),
                 scroll: 0.0,
+                position: None,
             },
             crate::persistence::Tab {
                 path: second,
                 scroll: 0.0,
+                position: None,
             },
         ],
         active: 0,
@@ -343,6 +345,61 @@ fn saved_session_restores_lazily_and_keeps_reading_position() {
     let explicit =
         ViewerApp::restore_from(InitialState::Path(first), &egui::Context::default(), path);
     assert_eq!(explicit.tab_count(), 1);
+}
+
+#[test]
+fn restored_large_document_keeps_its_place_after_a_resize() {
+    let directory = tempfile::tempdir().unwrap();
+    let document = directory.path().join("large.md");
+    let state = directory.path().join("state.json");
+    let paragraph = format!(
+        "{}\n\n",
+        "A paragraph that wraps as the window narrows. ".repeat(12)
+    );
+    std::fs::write(
+        &document,
+        format!(
+            "{}# Resume here\n\nContinue reading.\n\n{}",
+            paragraph.repeat(300),
+            paragraph.repeat(20)
+        ),
+    )
+    .unwrap();
+    let narrow = || {
+        let mut raw = input(Vec::new());
+        raw.screen_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(490.0, 600.0),
+        ));
+        raw
+    };
+    let visible = |output: &egui::FullOutput| {
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text)
+                if text.galley.text() == "Continue reading." && clipped.clip_rect.contains(text.pos))
+        })
+    };
+    let context = egui::Context::default();
+    let approximate_offset = {
+        let mut app =
+            ViewerApp::restore_from(InitialState::Path(document), &context, state.clone());
+        app.root.show_outline = false;
+        frame(&context, &mut app, input(Vec::new()));
+        app.root.tabs[0].fragment_target = Some("resume-here".into());
+        for _ in 0..60 {
+            frame(&context, &mut app, input(Vec::new()));
+        }
+        assert!(visible(&frame(&context, &mut app, narrow())));
+        assert!(app.root.session().tabs[0].position.is_some());
+        app.document_scroll_offset()
+    };
+
+    let context = egui::Context::default();
+    let mut restored = ViewerApp::restore_from(InitialState::Empty, &context, state);
+    frame(&context, &mut restored, narrow());
+    assert!(visible(&frame(&context, &mut restored, narrow())));
+    // Earlier chunks have now been measured at the narrower width.
+    assert!(restored.document_scroll_offset() > approximate_offset + 1_000.0);
 }
 
 #[test]

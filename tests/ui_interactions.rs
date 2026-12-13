@@ -59,10 +59,14 @@ fn fixture() -> PathBuf {
 }
 
 fn input(events: Vec<egui::Event>) -> egui::RawInput {
+    input_at_width(VIEWPORT_WIDTH, events)
+}
+
+fn input_at_width(width: f32, events: Vec<egui::Event>) -> egui::RawInput {
     egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
-            egui::vec2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT),
+            egui::vec2(width, VIEWPORT_HEIGHT),
         )),
         events,
         ..Default::default()
@@ -665,7 +669,7 @@ fn system_theme_and_common_windows_scale_factors_render_without_panicking() {
 }
 
 fn painted_text(output: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
-    output.shapes.iter().find_map(|clipped| {
+    output.shapes.iter().rev().find_map(|clipped| {
         let egui::Shape::Text(shape) = &clipped.shape else {
             return None;
         };
@@ -684,10 +688,18 @@ fn primary_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
 }
 
 fn settle_scroll(context: &egui::Context, app: &mut ViewerApp) -> egui::FullOutput {
+    settle_scroll_at_width(context, app, VIEWPORT_WIDTH)
+}
+
+fn settle_scroll_at_width(
+    context: &egui::Context,
+    app: &mut ViewerApp,
+    width: f32,
+) -> egui::FullOutput {
     for _ in 0..60 {
-        run_frame(context, app, input(Vec::new()));
+        run_frame(context, app, input_at_width(width, Vec::new()));
     }
-    run_frame(context, app, input(Vec::new()))
+    run_frame(context, app, input_at_width(width, Vec::new()))
 }
 
 fn large_document() -> tempfile::NamedTempFile {
@@ -705,22 +717,28 @@ fn large_document() -> tempfile::NamedTempFile {
 
 #[test]
 fn large_document_heading_jump_selection_and_reading_position() {
+    const JUMP_WIDTH: f32 = 610.0;
+    const RESIZE_WIDTH: f32 = 525.0;
     const SELECTABLE: &str = "Selectable regression sentence.";
     let file = large_document();
     let context = egui::Context::default();
     let mut app = ViewerApp::new(InitialState::Path(file.path().to_owned()));
-    let initial = run_frame(&context, &mut app, input(Vec::new()));
+    run_frame(&context, &mut app, input(Vec::new()));
+    let initial = run_frame(&context, &mut app, input_at_width(JUMP_WIDTH, Vec::new()));
     let jump = painted_text(&initial, "Jump to target").unwrap().center();
     run_frame(
         &context,
         &mut app,
-        input(vec![
-            egui::Event::PointerMoved(jump),
-            primary_button(jump, true),
-            primary_button(jump, false),
-        ]),
+        input_at_width(
+            JUMP_WIDTH,
+            vec![
+                egui::Event::PointerMoved(jump),
+                primary_button(jump, true),
+                primary_button(jump, false),
+            ],
+        ),
     );
-    let after_jump = settle_scroll(&context, &mut app);
+    let after_jump = settle_scroll_at_width(&context, &mut app, JUMP_WIDTH);
     let target = painted_text(&after_jump, "Target").expect("offscreen heading was not revealed");
     assert!(app.document_scroll_offset() > 10_000.0);
     let text = painted_text(&after_jump, SELECTABLE).unwrap();
@@ -730,18 +748,30 @@ fn large_document_heading_jump_selection_and_reading_position() {
     run_frame(
         &context,
         &mut app,
-        input(vec![
-            egui::Event::PointerMoved(from),
-            primary_button(from, true),
-        ]),
+        input_at_width(
+            JUMP_WIDTH,
+            vec![egui::Event::PointerMoved(from), primary_button(from, true)],
+        ),
     );
     run_frame(
         &context,
         &mut app,
-        input(vec![egui::Event::PointerMoved(to)]),
+        input_at_width(JUMP_WIDTH, vec![egui::Event::PointerMoved(to)]),
     );
-    run_frame(&context, &mut app, input(vec![primary_button(to, false)]));
-    let copied = run_frame(&context, &mut app, input(vec![egui::Event::Copy]));
+    run_frame(
+        &context,
+        &mut app,
+        input_at_width(JUMP_WIDTH, vec![primary_button(to, false)]),
+    );
+    let resized = run_frame(&context, &mut app, input_at_width(RESIZE_WIDTH, Vec::new()));
+    let heading_after_resize = painted_text(&resized, "Target").expect("resize lost the heading");
+    assert!((heading_after_resize.top() - target.top()).abs() < 18.0);
+    assert!(painted_text(&resized, SELECTABLE).is_some());
+    let copied = run_frame(
+        &context,
+        &mut app,
+        input_at_width(RESIZE_WIDTH, vec![egui::Event::Copy]),
+    );
     assert!(copied.platform_output.commands.iter().any(|command| {
         matches!(command, egui::OutputCommand::CopyText(text) if text == SELECTABLE)
     }));
@@ -749,16 +779,19 @@ fn large_document_heading_jump_selection_and_reading_position() {
     let other = tempfile::Builder::new().suffix(".md").tempfile().unwrap();
     std::fs::write(other.path(), "Second tab").unwrap();
     let reading_position = app.document_scroll_offset();
-    let mut drop = input(Vec::new());
+    let mut drop = input_at_width(RESIZE_WIDTH, Vec::new());
     drop.dropped_files
         .push(Arc::new(TestDrop(other.path().to_owned())));
     run_frame(&context, &mut app, drop);
     run_frame(
         &context,
         &mut app,
-        input(vec![key(egui::Key::W, egui::Modifiers::COMMAND)]),
+        input_at_width(
+            RESIZE_WIDTH,
+            vec![key(egui::Key::W, egui::Modifiers::COMMAND)],
+        ),
     );
-    let restored = run_frame(&context, &mut app, input(Vec::new()));
+    let restored = run_frame(&context, &mut app, input_at_width(RESIZE_WIDTH, Vec::new()));
     assert!((app.document_scroll_offset() - reading_position).abs() < 1.0);
     assert!(painted_text(&restored, SELECTABLE).is_some());
 }
@@ -782,12 +815,19 @@ fn large_document_find_reveals_matches_in_far_apart_chunks() {
     assert_eq!(app.search_status(), Some((1, 2)));
     let first = settle_scroll(&context, &mut app);
     assert!(painted_text(&first, "First needle.").is_some());
+    let narrower = 480.0;
+    let resized = run_frame(&context, &mut app, input_at_width(narrower, Vec::new()));
+    assert!(painted_text(&resized, "First needle.").is_some());
+    assert_eq!(app.search_status(), Some((1, 2)));
     run_frame(
         &context,
         &mut app,
-        input(vec![key(egui::Key::Enter, egui::Modifiers::SHIFT)]),
+        input_at_width(
+            narrower,
+            vec![key(egui::Key::Enter, egui::Modifiers::SHIFT)],
+        ),
     );
-    let last = settle_scroll(&context, &mut app);
+    let last = settle_scroll_at_width(&context, &mut app, narrower);
     assert_eq!(app.search_status(), Some((2, 2)));
     assert!(painted_text(&last, "Last needle.").is_some());
     let selected = egui::Color32::from_rgba_unmultiplied(255, 140, 0, 100);

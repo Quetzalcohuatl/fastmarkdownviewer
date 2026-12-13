@@ -137,7 +137,7 @@ impl CommonMarkViewerInternal {
         events: impl Iterator<Item = EventIteratorItem<'e>>,
         previous_row_height: Option<f32>,
         last: bool,
-    ) {
+    ) -> Vec<super::viewport::BlockOffset> {
         ui.style_mut().wrap_mode = Some(if options.wrap {
             egui::TextWrapMode::Wrap
         } else {
@@ -150,7 +150,29 @@ impl CommonMarkViewerInternal {
         self.line.should_not_start_newline_forced = previous_row_height.is_none();
         let width = ui.available_width();
         let mut events = events.peekable();
+        let top = ui.min_rect().top();
+        let mut block_offsets = Vec::new();
         while let Some((_, (event, span))) = events.next() {
+            use pulldown_cmark::{Event, Tag};
+            if matches!(
+                event,
+                Event::Start(
+                    Tag::Paragraph
+                        | Tag::Heading { .. }
+                        | Tag::BlockQuote(_)
+                        | Tag::CodeBlock(_)
+                        | Tag::List(_)
+                        | Tag::Table(_)
+                        | Tag::FootnoteDefinition(_)
+                        | Tag::DefinitionList
+                        | Tag::HtmlBlock
+                ) | Event::Rule
+            ) {
+                block_offsets.push(super::viewport::BlockOffset {
+                    byte: span.start,
+                    y: ui.next_widget_position().y - top,
+                });
+            }
             if last && events.peek().is_none() {
                 self.line.should_end_newline_forced = false;
             }
@@ -160,6 +182,7 @@ impl CommonMarkViewerInternal {
         if let Some(target) = self.deferred_scroll_to_heading.take() {
             *cache.scroll_to_id_target_mut() = Some(target);
         }
+        block_offsets
     }
 
     /// Be aware that this acquires egui::Context internally.

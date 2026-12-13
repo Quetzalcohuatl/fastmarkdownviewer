@@ -1,5 +1,5 @@
 //! Measure process start and resize through native renderer readback.
-//! Usage: `paint_resize_benchmark FILE FIRST_HEADING [RESIZE_COUNT]`
+//! Usage: `paint_resize_benchmark FILE FIRST_HEADING [RESIZE_COUNT] [rapid|rapid-end]`
 use eframe::egui;
 use fast_markdown_viewer::{
     app::{InitialState, ViewerApp},
@@ -17,6 +17,10 @@ const NARROW_WIDTH: f32 = 680.0;
 const HEIGHT: f32 = 700.0;
 const SETTLE: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(10);
+const DRAG_WIDTHS: [f32; 22] = [
+    880., 860., 840., 820., 800., 780., 760., 740., 720., 700., 680., 700., 720., 740., 760., 780.,
+    800., 820., 840., 860., 880., 900.,
+];
 
 fn main() -> eframe::Result {
     let started = Instant::now();
@@ -30,6 +34,12 @@ fn main() -> eframe::Result {
     let resize_count = args.next().map_or(6, |arg| {
         arg.to_str().unwrap().parse().expect("invalid resize count")
     });
+    let mode = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        None => ResizeMode::Settled,
+        Some("rapid") => ResizeMode::Rapid,
+        Some("rapid-end") => ResizeMode::RapidNearEnd,
+        Some(mode) => panic!("unknown resize mode {mode}"),
+    };
     assert!(args.next().is_none(), "unexpected arguments");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -58,6 +68,7 @@ fn main() -> eframe::Result {
                 marker,
                 resize_count,
                 completed: 0,
+                mode,
                 stage: Stage::Render {
                     started,
                     width: START_WIDTH,
@@ -72,10 +83,19 @@ struct Benchmark {
     marker: String,
     resize_count: usize,
     completed: usize,
+    mode: ResizeMode,
     stage: Stage,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResizeMode {
+    Settled,
+    Rapid,
+    RapidNearEnd,
+}
+
 enum Stage {
+    Scroll(egui::Key),
     Render { started: Instant, width: f32 },
     Readback(Receiver<Sample>),
     Cooldown(Instant),
@@ -89,12 +109,35 @@ struct Sample {
 }
 
 impl eframe::App for Benchmark {
+    fn raw_input_hook(&mut self, _context: &egui::Context, input: &mut egui::RawInput) {
+        if let Stage::Scroll(key) = self.stage {
+            input.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let layout_started = Instant::now();
         self.viewer.show(ui);
         let layout = layout_started.elapsed();
         let context = ui.ctx();
+        if context.will_discard() {
+            return;
+        }
         match &self.stage {
+            Stage::Scroll(egui::Key::End) => self.stage = Stage::Scroll(egui::Key::PageUp),
+            Stage::Scroll(_) => {
+                assert!(
+                    self.viewer.document_scroll_offset() > 10_000.0,
+                    "did not scroll into the document"
+                );
+                self.stage = Stage::Cooldown(Instant::now() + SETTLE);
+            }
             Stage::Render { started, width } => {
                 let rect = context.viewport_rect();
                 if (rect.width() - width).abs() <= 2.0
@@ -130,11 +173,19 @@ impl eframe::App for Benchmark {
                         context.send_viewport_cmd(egui::ViewportCommand::Close);
                         return;
                     }
-                    self.stage = Stage::Cooldown(Instant::now() + SETTLE);
+                    self.stage = if self.completed == 1 && self.mode == ResizeMode::RapidNearEnd {
+                        Stage::Scroll(egui::Key::End)
+                    } else if self.completed == 1 || self.mode == ResizeMode::Settled {
+                        Stage::Cooldown(Instant::now() + SETTLE)
+                    } else {
+                        Stage::Cooldown(Instant::now())
+                    };
                 }
             }
             Stage::Cooldown(until) if Instant::now() >= *until => {
-                let width = if self.completed % 2 == 1 {
+                let width = if self.mode != ResizeMode::Settled {
+                    DRAG_WIDTHS[(self.completed - 1) % DRAG_WIDTHS.len()]
+                } else if self.completed % 2 == 1 {
                     NARROW_WIDTH
                 } else {
                     START_WIDTH

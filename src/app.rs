@@ -84,6 +84,7 @@ struct DocumentTab {
     pending_load: bool,
     load_error: Option<String>,
     restore_scroll: Option<f32>,
+    restore_position: Option<crate::persistence::ReadingPosition>,
     id: u64,
     document: Document,
     markdown_cache: CommonMarkCache,
@@ -230,6 +231,7 @@ impl ViewerWindow {
                     pending_load: false,
                     load_error: None,
                     restore_scroll: None,
+                    restore_position: None,
                     id: self.tab_ids.fetch_add(1, Ordering::Relaxed),
                     document,
                     markdown_cache: CommonMarkCache::default(),
@@ -1000,39 +1002,7 @@ impl ViewerWindow {
             tab.fonts_checked = true;
         }
         if self.show_outline {
-            egui::Panel::left("outline")
-                .resizable(true)
-                .default_size(190.0)
-                .size_range(100.0..=320.0)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong("Outline");
-                        if ui.small_button("Hide").clicked() {
-                            self.show_outline = false;
-                        }
-                    });
-                    ui.separator();
-                    egui::ScrollArea::vertical()
-                        .id_salt(("outline", tab.id))
-                        .show(ui, |ui| {
-                            if tab.markdown_cache.navigation.headings.is_empty() {
-                                ui.weak("No headings");
-                            }
-                            for (index, heading) in
-                                tab.markdown_cache.navigation.headings.iter().enumerate()
-                            {
-                                ui.horizontal(|ui| {
-                                    ui.add_space(f32::from(heading.level.saturating_sub(1)) * 10.0);
-                                    if ui
-                                        .add(egui::Button::new(&heading.text).frame(false).wrap())
-                                        .clicked()
-                                    {
-                                        tab.heading_target = Some(index);
-                                    }
-                                });
-                            }
-                        });
-                });
+            Self::document_outline(ui, tab, &mut self.show_outline);
         }
         tab.apply_keyboard_scroll(ui.ctx(), ui.available_height());
         // Offscreen document nodes remain available while a screen reader is active.
@@ -1041,6 +1011,23 @@ impl ViewerWindow {
                 .ctx()
                 .accesskit_node_builder(ui.unique_id(), |_| ())
                 .is_none();
+        let selection_id = ui.make_persistent_id(("selection-during-reflow", tab.id));
+        let selection = virtualized.then(|| {
+            ui.ctx()
+                .plugin::<egui::text_selection::LabelSelectionState>()
+        });
+        let saved_selection = selection.as_ref().and_then(|selection| {
+            let mut selection = selection.lock();
+            if let Some(saved) = ui.ctx().data_mut(|data| {
+                let saved =
+                    data.get_temp::<egui::text_selection::LabelSelectionState>(selection_id);
+                data.remove::<egui::text_selection::LabelSelectionState>(selection_id);
+                saved
+            }) {
+                *selection = saved;
+            }
+            selection.has_selection().then(|| selection.clone())
+        });
         let output = ui
             .scope(|ui| {
                 // Reserve space for visible bars instead of fading overlays over text.
@@ -1065,21 +1052,73 @@ impl ViewerWindow {
                             viewport.width()
                         };
                         ui.set_max_width(width.available(available - 8.0));
-                        tab.document_ui(ui, virtualized);
+                        tab.document_ui(ui, virtualized)
                     })
             })
             .inner;
-        tab.scroll_offset = output.state.clamped_offset().y;
+        let offset = output.state.clamped_offset().y;
         tab.max_scroll_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
+        tab.scroll_offset = (offset + output.inner).clamp(0.0, tab.max_scroll_offset);
+        if output.inner.abs() >= 1.0 && (tab.scroll_offset - offset).abs() >= 1.0 {
+            // Draw again at the corrected offset before presenting this frame.
+            // The discarded pass may have clipped the previous selection.
+            if let Some(saved) = saved_selection {
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(selection_id, saved));
+            }
+            ui.ctx()
+                .request_discard("Keep the same text in view while reflowing");
+            ui.ctx().request_repaint();
+        }
         // Native startup can run a sizing pass before the viewport has its final
         // dimensions. Reapply the saved position once after that initial layout.
         if let Some(offset) = tab.restore_scroll.take() {
-            tab.scroll_offset = offset;
+            tab.scroll_offset = tab
+                .restore_position
+                .take()
+                .and_then(|position| tab.document_layout.scroll_to_position(position.into()))
+                .map_or(offset, |offset| offset.clamp(0.0, tab.max_scroll_offset));
             ui.ctx().request_repaint();
         }
         if let Some(error) = tab.navigation_error.take() {
             self.error = Some(error);
         }
+    }
+
+    fn document_outline(ui: &mut egui::Ui, tab: &mut DocumentTab, open: &mut bool) {
+        egui::Panel::left("outline")
+            .resizable(true)
+            .default_size(190.0)
+            .size_range(100.0..=320.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Outline");
+                    if ui.small_button("Hide").clicked() {
+                        *open = false;
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt(("outline", tab.id))
+                    .show(ui, |ui| {
+                        if tab.markdown_cache.navigation.headings.is_empty() {
+                            ui.weak("No headings");
+                        }
+                        for (index, heading) in
+                            tab.markdown_cache.navigation.headings.iter().enumerate()
+                        {
+                            ui.horizontal(|ui| {
+                                ui.add_space(f32::from(heading.level.saturating_sub(1)) * 10.0);
+                                if ui
+                                    .add(egui::Button::new(&heading.text).frame(false).wrap())
+                                    .clicked()
+                                {
+                                    tab.heading_target = Some(index);
+                                }
+                            });
+                        }
+                    });
+            });
     }
 
     fn apply_zoom_input(context: &egui::Context) {
@@ -1210,6 +1249,7 @@ impl ViewerWindow {
                 pending_load: true,
                 load_error: None,
                 restore_scroll: Some(tab.scroll),
+                restore_position: tab.position,
                 id: self.tab_ids.fetch_add(1, Ordering::Relaxed),
                 document: Document {
                     title: tab
@@ -1248,6 +1288,11 @@ impl ViewerWindow {
                 .map(|tab| crate::persistence::Tab {
                     path: tab.document.path.clone(),
                     scroll: tab.scroll_offset,
+                    position: tab.restore_position.or_else(|| {
+                        tab.document_layout
+                            .reading_position(tab.scroll_offset)
+                            .map(Into::into)
+                    }),
                 })
                 .collect(),
             active: self.active,
@@ -1299,8 +1344,19 @@ impl DocumentTab {
         }
     }
 
-    fn document_ui(&mut self, ui: &mut egui::Ui, virtualized: bool) {
+    fn document_ui(&mut self, ui: &mut egui::Ui, virtualized: bool) -> f32 {
         crate::appearance::scale_document_text(ui);
+        let fragment = self.fragment_target.take();
+        let fragment_pending = fragment.as_deref().filter(|fragment| {
+            !fragment.is_empty()
+                && (!virtualized || self.markdown_cache.navigation.headings.is_empty())
+        });
+        if let Some(fragment) = fragment.as_deref()
+            && !fragment.is_empty()
+            && fragment_pending.is_none()
+        {
+            self.resolve_heading(fragment);
+        }
         self.markdown_cache.navigation.capture_text = self.search.open;
         self.markdown_cache.navigation.clear();
         if virtualized
@@ -1315,59 +1371,73 @@ impl DocumentTab {
         } else if !self.search.open {
             self.markdown_cache.navigation.scroll_target = None;
         }
-        let changed_above_viewport = self.render_markdown(ui, virtualized);
-        if changed_above_viewport.abs() >= 1.0
-            && !self.search.jump
+        let scroll_correction = self.render_markdown(ui, virtualized);
+        let pending_reflow = virtualized && self.document_layout.has_pending_reflow();
+        let jump_animation = if pending_reflow {
+            egui::style::ScrollAnimation::none()
+        } else {
+            ui.style().scroll_animation
+        };
+        let keep_position = !self.search.jump
             && self.heading_target.is_none()
-            && self.fragment_target.is_none()
-            && self.restore_scroll.is_none()
-        {
-            ui.scroll_with_delta_animation(
-                egui::vec2(0.0, -changed_above_viewport),
-                egui::style::ScrollAnimation::none(),
+            && fragment.is_none()
+            && self.restore_scroll.is_none();
+        if fragment.as_deref() == Some("") {
+            self.scroll_offset = 0.0;
+            ui.scroll_to_rect_animation(
+                egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(1.0, 1.0)),
+                Some(egui::Align::TOP),
+                jump_animation,
             );
+        } else if let Some(fragment) = fragment_pending {
+            self.resolve_heading(fragment);
         }
         let navigation = &mut self.markdown_cache.navigation;
         navigation.scroll_target = None;
-        if let Some(fragment) = self.fragment_target.take() {
-            if fragment.is_empty() {
-                self.scroll_offset = 0.0;
-                ui.scroll_to_rect(
-                    egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(1.0, 1.0)),
-                    Some(egui::Align::TOP),
-                );
-            } else {
-                let mut used = HashSet::new();
-                self.heading_target = navigation.headings.iter().position(|heading| {
-                    let base = heading
-                        .id
-                        .clone()
-                        .unwrap_or_else(|| links::heading_slug(&heading.text));
-                    let mut slug = base.clone();
-                    let mut suffix = 1;
-                    while !used.insert(slug.clone()) {
-                        slug = format!("{base}-{suffix}");
-                        suffix += 1;
-                    }
-                    slug == fragment
-                });
-                if self.heading_target.is_none() {
-                    self.navigation_error = Some(format!("Heading not found: #{fragment}"));
-                }
-            }
-        }
         if let Some(index) = self.heading_target.take()
             && let Some(heading) = navigation.headings.get(index)
         {
-            ui.scroll_to_rect(
+            ui.scroll_to_rect_animation(
                 egui::Rect::from_min_size(heading.position, egui::vec2(1.0, 24.0)),
                 Some(egui::Align::TOP),
+                jump_animation,
             );
         }
         let search_view = virtualized
             .then(|| self.document_layout.search_view())
             .flatten();
-        self.search.paint(ui, navigation, search_view);
+        self.search
+            .paint(ui, navigation, search_view, jump_animation);
+        if keep_position {
+            scroll_correction
+        } else {
+            0.0
+        }
+    }
+
+    fn resolve_heading(&mut self, fragment: &str) {
+        let mut used = HashSet::new();
+        self.heading_target = self
+            .markdown_cache
+            .navigation
+            .headings
+            .iter()
+            .position(|heading| {
+                let base = heading
+                    .id
+                    .clone()
+                    .unwrap_or_else(|| links::heading_slug(&heading.text));
+                let mut slug = base.clone();
+                let mut suffix = 1;
+                while !used.insert(slug.clone()) {
+                    slug = format!("{base}-{suffix}");
+                    suffix += 1;
+                }
+                slug == fragment
+            });
+        if self.heading_target.is_none() {
+            self.navigation_error = Some(format!("Heading not found: #{fragment}"));
+        }
     }
 
     fn render_markdown(&mut self, ui: &mut egui::Ui, virtualized: bool) -> f32 {
@@ -1401,6 +1471,9 @@ impl DocumentTab {
             .render_diagram_fn(Some(&render_diagram))
             .image_gate(Some(&image_gate));
         if virtualized {
+            if let Some(index) = self.heading_target {
+                self.document_layout.reveal_heading(index);
+            }
             viewer.show_viewport(
                 ui,
                 &mut self.markdown_cache,
